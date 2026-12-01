@@ -428,8 +428,9 @@ function vBoxes(){
   if (!locs.length && !Object.keys(S.decks).length) return emptyState();
   const total = locs.reduce((a, l) => a + sum(l.cards), 0), val = locs.reduce((a, l) => a + locValue(l), 0);
   let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value · ' + esc((SOURCES[S.meta.source] || SOURCES.tcgplayer).label.split(' (')[0]) + '</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh</button><a class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" href="#settings" aria-label="Settings">Settings</a></div>' + (S.meta.pricesAt ? '<div class="small mut" style="margin-top:6px">Prices updated ' + new Date(S.meta.pricesAt).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + '</div>' : '') + '</div>';
+  h += sortSelect('boxsort', BOX_SORTS, S.meta.boxSort || 'name');
   for (const t of ['binder', 'box', 'deckbox']) {
-    const ls = locs.filter(l => l.type === t).sort((a, b) => a.name.localeCompare(b.name)); if (!ls.length) continue;
+    const ls = sortLocs(locs.filter(l => l.type === t)); if (!ls.length) continue;
     h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + ({binder:'Binders', box:'Storage boxes', deckbox:'Deckboxes'})[t] + ' (' + ls.length + ')</div>' + '</div>';
     h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap loctile k-' + l.type + '" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
@@ -447,14 +448,31 @@ function vLoc(id){
     h += '<a class="tap" href="#deck-' + esc(dk.id) + '" style="border-left:6px solid ' + (p.pulls.length || p.missing.length ? 'var(--pull)' : 'var(--ok)') + '"><div class="small mut">This deckbox holds</div><div class="deckname">' + esc(dk.name) + '</div><div style="margin-top:6px">' + statusPill(p) + '</div>' + meter(p) + '</a>';
   }
   h += '<div class="card row"><div class="qr" style="width:96px">' + qrSvg(linkFor(id), 3) + '</div><div class="grow"><b>' + TYPE_NAME[l.type] + '</b><div class="small mut">' + sum(l.cards) + ' cards · ' + Object.keys(l.cards).length + ' different' + (locValue(l) ? ' · worth ' + usd(locValue(l)) : '') + (paid(l) ? ' · paid ' + paid(l) : '') + '</div><div class="small mut">Scan this label with your phone camera to open this page.</div></div></div>';
-  h += '<input type="search" id="locq" autocomplete="off" autocorrect="off" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards">';
+  h += '<div class="row" style="gap:8px"><input type="search" id="locq" autocomplete="off" autocorrect="off" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards" style="flex:1">' + sortSelect('cardsort', CARD_SORTS, S.meta.cardSort || 'name') + '</div>';
   h += '<div class="card" style="margin-top:10px"><ul class="list" id="loclist">' + locRows(l, '') + '</ul></div>';
   return h;
 }
+/* ---------- sorting: boxes on the Boxes page, cards inside a box ---------- */
+const BOX_SORTS = {name:'Name A–Z', namedesc:'Name Z–A', valdesc:'Value, highest first', valasc:'Value, lowest first', countdesc:'Most cards', countasc:'Fewest cards'};
+const CARD_SORTS = {name:'Name A–Z', namedesc:'Name Z–A', pricedesc:'Price, highest first', priceasc:'Price, lowest first', qty:'Most copies', mv:'Mana value', color:'Color', type:'Card type', rarity:'Rarity', set:'Set'};
+function sortSelect(id, opts, cur){ return '<div class="sortbar"><label for="' + id + '" class="small mut">Sort</label><select id="' + id + '">' + Object.entries(opts).map(([k, v]) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>'; }
+function sortLocs(ls){
+  const k = S.meta.boxSort || 'name', by = {name:(a, b) => a.name.localeCompare(b.name), namedesc:(a, b) => b.name.localeCompare(a.name), valdesc:(a, b) => locValue(b) - locValue(a), valasc:(a, b) => locValue(a) - locValue(b), countdesc:(a, b) => sum(b.cards) - sum(a.cards), countasc:(a, b) => sum(a.cards) - sum(b.cards)};
+  return ls.sort((a, b) => (by[k] || by.name)(a, b) || a.name.localeCompare(b.name));
+}
+function cardPrice(l, n){ const pr = (l.prints || {})[n] || []; return pr.length ? pr.reduce((a, x) => a + marketOf(cardOf(n, x.id), x.f) * x.q, 0) / Math.max(1, pr.reduce((a, x) => a + x.q, 0)) : marketOf(cardOf(n)); }
+const RARITY = {mythic:0, rare:1, uncommon:2, common:3, special:4, bonus:4};
+function colorKey(c){ const ci = (c && (c.colors && c.colors.length ? c.colors : c.ci)) || []; if (!ci.length) return /land/i.test((c && c.type) || '') ? 7 : 6; return ci.length > 1 ? 5 : 'WUBRG'.indexOf(ci[0]); }
+function sortCardNames(l, names){
+  const k = S.meta.cardSort || 'name', c = n => cardOf(n, ((l.prints || {})[n] || [])[0] && l.prints[n][0].id) || {};
+  const by = {name:(a, b) => a.localeCompare(b), namedesc:(a, b) => b.localeCompare(a), pricedesc:(a, b) => cardPrice(l, b) - cardPrice(l, a), priceasc:(a, b) => cardPrice(l, a) - cardPrice(l, b), qty:(a, b) => l.cards[b] - l.cards[a],
+    mv:(a, b) => (c(a).cmc || 0) - (c(b).cmc || 0), color:(a, b) => colorKey(c(a)) - colorKey(c(b)), type:(a, b) => typeOf(a).localeCompare(typeOf(b)), rarity:(a, b) => (RARITY[c(a).rarity] ?? 5) - (RARITY[c(b).rarity] ?? 5), set:(a, b) => (c(a).set_name || 'zzz').localeCompare(c(b).set_name || 'zzz')};
+  return names.sort((a, b) => (by[k] || by.name)(a, b) || a.localeCompare(b));
+}
 function locRows(l, q){
-  const names = Object.keys(l.cards).filter(n => n.toLowerCase().includes(q.toLowerCase())).sort();
+  const names = sortCardNames(l, Object.keys(l.cards).filter(n => n.toLowerCase().includes(q.toLowerCase())));
   if (!names.length) return '<li class="mut">' + (q ? 'No match' : 'Empty. Add cards or pull a deck into it.') + '</li>';
-  return names.map(n => { const pr = (l.prints || {})[n] || []; const mk = pr.length ? pr.reduce((a, x) => a + marketOf(cardOf(n, x.id), x.f) * x.q, 0) / Math.max(1, pr.reduce((a, x) => a + x.q, 0)) : marketOf(cardOf(n));
+  return names.map(n => { const pr = (l.prints || {})[n] || []; const mk = cardPrice(l, n);
     const sub = [pr.length === 1 ? printLine(pr[0]) : pr.length > 1 ? pr.length + ' printings' + (pr.some(x => x.f) ? ' · incl. foil' : '') : '', mk ? usd(mk) + (l.cards[n] > 1 ? ' each' : '') : ''].filter(Boolean).join(' · ');
     return '<li>' + thumb(cardOf(n, pr[0] && pr[0].id)) + '<span class="qty">' + l.cards[n] + '×</span><button class="grow tapname" data-act="card" data-id="' + esc(l.id) + '" data-name="' + esc(n) + '"><span>' + esc(n) + '</span>' + (sub ? '<span class="small mut" style="display:block">' + esc(sub) + '</span>' : '') + '</button><button class="btn" style="min-height:36px;padding:0 12px" data-act="move" data-id="' + esc(l.id) + '" data-name="' + esc(n) + '">Move</button></li>'; }).join('');
 }
@@ -826,6 +844,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'findq') $('#findres').innerHTML = findRows(e.target.value);
+  if (e.target.id === 'boxsort' || e.target.id === 'cardsort') { S.meta[e.target.id === 'boxsort' ? 'boxSort' : 'cardSort'] = e.target.value; put(S.meta); if (e.target.id === 'cardsort') { const l = S.locs[route.slice(4)], q = $('#locq'); if (l) $('#loclist').innerHTML = locRows(l, q ? q.value : ''); } else render(); return; }
   if (e.target.id === 'locq') { const l = S.locs[route.slice(4)]; if (l) $('#loclist').innerHTML = locRows(l, e.target.value); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });

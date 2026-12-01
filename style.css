@@ -280,3 +280,8 @@ body.gate{background:radial-gradient(90% 60% at 50% 0%,color-mix(in srgb,var(--f
   #view{grid-template-columns:repeat(3,minmax(0,1fr))}
   #view .card .list:has(li:nth-child(9)){columns:3}
 }
+/* sort control */
+.sortbar{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:4px 0 -6px}
+.sortbar select{width:auto;max-width:190px;padding:9px 34px 9px 12px;font-size:14px;font-weight:600;border-radius:12px}
+.row .sortbar{margin:0}
+.row .sortbar label{display:none}
