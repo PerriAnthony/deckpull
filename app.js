@@ -27,12 +27,14 @@ function absorb(docs){
   for (const d of docs) { if (!d || !d.id) continue; if (d.kind === 'meta') n.meta = d; else if (d.kind === 'want') n.want = d; else (d.kind === 'deck' ? n.decks : n.locs)[d.id] = d; }
   S = n; if (S.meta.fx) FX = {...S.meta.fx};
 }
-function put(doc){
+function put(doc, local){
+  if (!local) { doc._t = Date.now(); if (typeof Sync !== 'undefined') Sync.touch(doc); }   // local: device-only change (exchange rate, price time), not synced
   if (doc.kind === 'meta') S.meta = doc; else if (doc.kind === 'want') S.want = doc; else (doc.kind === 'deck' ? S.decks : S.locs)[doc.id] = doc;
   return IDB.putMany('docs', [JSON.parse(JSON.stringify(doc))]).catch(() => toast('Could not save on this phone'));
 }
 function drop(doc){
   delete (doc.kind === 'deck' ? S.decks : S.locs)[doc.id];
+  if (typeof Sync !== 'undefined') Sync.gone(doc);
   return IDB.del('docs', doc.id).catch(() => {});
 }
 async function boot(){
@@ -86,7 +88,7 @@ function marketOf(c, foil){
 function curNow(){ const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur; if (src === 'TIX') return 'TIX'; const to = S.meta.currency || src; return to === src || FX[src + to] ? to : src; }
 async function loadFx(){
   const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur, to = S.meta.currency || src; if (src === 'TIX' || to === src || FX[src + to]) return;
-  try { const r = await fetch('https://api.frankfurter.app/latest?from=' + src + '&to=' + to); const j = await r.json(); if (j.rates && j.rates[to]) { FX[src + to] = j.rates[to]; S.meta.fx = FX; put(S.meta); render(); } }
+  try { const r = await fetch('https://api.frankfurter.app/latest?from=' + src + '&to=' + to); const j = await r.json(); if (j.rates && j.rates[to]) { FX[src + to] = j.rates[to]; S.meta.fx = FX; put(S.meta, true); render(); } }
   catch(e) { if (S.meta.fx && S.meta.fx[src + to]) FX[src + to] = S.meta.fx[src + to]; }
 }
 async function enrich(force){
@@ -111,10 +113,10 @@ async function enrich(force){
     done += chunk.length;
     if (i % 750 === 0) render();
   }
-  sfFail = failed > 0; sfBusy = ''; if (!failed) { S.meta.pricesAt = Date.now(); put(S.meta); } render();
+  sfFail = failed > 0; sfBusy = ''; if (!failed) { S.meta.pricesAt = Date.now(); put(S.meta, true); } render();
   if (failed) toast('Card data missing for ' + failed + ' cards. Tap Refresh prices to retry.');
 }
-function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : 'On this phone'); }
+function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : Sync.on() ? Sync.badge() : 'On this phone'); }
 const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
 const CURSYM = {USD:'$', CAD:'CA$', EUR:'€', GBP:'£', AUD:'A$', JPY:'¥', TIX:''};
 const usd = v => { const cur = curNow(); const n = (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}); return cur === 'TIX' ? n + ' tix' : (CURSYM[cur] || cur + ' ') + n; };
@@ -323,7 +325,7 @@ function vBoxes(){
     h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
   h += '<div class="btnrow"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a></div>';
-  h += '<details style="margin-top:24px"><summary class="small mut">Backup and reset</summary><p class="small mut">Your collection is saved on this phone only. Save a backup file now and then, and use it to move to another device.</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div><div class="btnrow"><button class="btn" data-act="wipe">Clear everything</button></div></details>';
+  h += '<details style="margin-top:24px"><summary class="small mut">Backup and reset</summary><p class="small mut">' + (Sync.on() ? 'Your collection syncs to your account. A backup file is still a good idea now and then.' : 'Your collection is saved on this phone only. Save a backup file now and then, and use it to move to another device.') + '</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div><div class="btnrow"><button class="btn" data-act="wipe">Clear everything</button></div></details>';
   return h;
 }
 function vLoc(id){
@@ -601,7 +603,7 @@ function backup(){ download('deckpull-backup-' + new Date().toISOString().slice(
 async function restore(file){
   try {
     const j = JSON.parse(await file.text()); if (j.app !== 'deckpull' || !Array.isArray(j.docs)) throw 0;
-    sConfirm('Restore this backup?', 'It replaces everything on this phone with ' + j.docs.length + ' boxes and decks from ' + String(j.saved || '').slice(0, 10) + '.', 'Restore', async () => { await IDB.clear('docs'); absorb([]); for (const d of j.docs) await put(d); location.hash = 'boxes'; enrich(); });
+    sConfirm('Restore this backup?', 'It replaces everything on this phone with ' + j.docs.length + ' boxes and decks from ' + String(j.saved || '').slice(0, 10) + '.', 'Restore', async () => { const keep = new Set(j.docs.map(d => d.id)); for (const x of [...Object.values(S.locs), ...Object.values(S.decks)]) if (!keep.has(x.id)) await drop(x); await IDB.clear('docs'); absorb([]); for (const d of j.docs) await put(d); location.hash = 'boxes'; enrich(); });
   } catch(e) { toast('That isn\'t a DeckPull backup file'); }
 }
 
@@ -662,7 +664,7 @@ document.addEventListener('click', async e => {
     case 'deldeck': sDeleteDeck(id); break;
     case 'allbox': sConfirm('Make every binder a storage box?', 'All binders become storage boxes. Their cards don\'t move. You can change any one back in its Settings.', 'Change them', () => convertAll('binder', 'box')); break;
     case 'allbinder': sConfirm('Make every storage box a binder?', 'All storage boxes become binders. Their cards don\'t move.', 'Change them', () => convertAll('box', 'binder')); break;
-    case 'wipe': sConfirm('Clear everything?', 'Every box, binder, deckbox and deck is removed from this phone. Save a backup first if you might want it back.', 'Clear everything', async () => { for (const x of [...Object.values(S.locs), ...Object.values(S.decks)]) await drop(x); location.hash = 'decks'; }); break;
+    case 'wipe': sConfirm('Clear everything?', (Sync.on() ? 'Every box, binder, deckbox and deck is removed from this device and your synced account.' : 'Every box, binder, deckbox and deck is removed from this phone.') + ' Save a backup first if you might want it back.', 'Clear everything', async () => { for (const x of [...Object.values(S.locs), ...Object.values(S.decks)]) await drop(x); location.hash = 'decks'; }); break;
     case 'dlabels': saveLabels(); break;
     case 'confirm': {
       const d = S.decks[id], moves = pullMoves(d); if (!moves.length) return;

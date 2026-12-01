@@ -30,3 +30,7 @@ Everything is stored in the browser's IndexedDB on the device. Use **Boxes → B
 - `vendor/jsQR.js`: jsQR 1.4.0 by Cosmo Wolfe, Apache-2.0 license (only loaded when the browser has no built-in QR detector).
 
 Card data and images are provided by Scryfall. DeckPull is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy and is not approved or endorsed by Wizards.
+
+## Sync between devices
+
+Sign in under Settings to keep the collection the same on every phone and computer. Data is stored in Supabase (`config.js` holds the project URL and publishable key). Run `supabase/setup.sql` once in the Supabase SQL editor: it creates the `docs` table, where each account can only read and write its own rows. Each box, deck, wishlist and settings doc is one row, and the most recent change wins.
