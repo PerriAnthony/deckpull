@@ -176,7 +176,7 @@ function takePrints(loc, name, n){
 }
 const money = (v, cu) => (cu === 'EUR' ? '€' : '$') + (Math.round(v * 100) / 100).toFixed(2);
 function paid(loc){ let t = 0, cu = 'USD'; for (const arr of Object.values(loc.prints || {})) for (const x of arr) if (x.p) { t += x.p * x.q; cu = x.cu || cu; } return t ? money(t, cu) : ''; }
-function printLine(x){ return [x.s && x.s.toUpperCase() + (x.n ? ' #' + x.n : ''), x.f ? 'Foil' : '', x.c, x.l && x.l !== 'en' ? x.l.toUpperCase() : '', x.p ? money(x.p, x.cu) : ''].filter(Boolean).join(' · '); }
+function printLine(x){ return [x.s && x.s.toUpperCase() + (x.n ? ' #' + x.n : ''), x.f ? 'Foil' : '', x.c, x.l && x.l !== 'en' ? x.l.toUpperCase() : ''].filter(Boolean).join(' · '); }
 async function applyMoves(moves){
   const touched = new Set();
   for (const m of moves) {
@@ -318,7 +318,7 @@ function vLoc(id){
     h += '<a class="tap" href="#deck-' + esc(dk.id) + '" style="border-left:6px solid ' + (p.pulls.length || p.missing.length ? 'var(--pull)' : 'var(--ok)') + '"><div class="small mut">This deckbox holds</div><div class="deckname">' + esc(dk.name) + '</div><div style="margin-top:6px">' + statusPill(p) + '</div>' + meter(p) + '</a>';
   }
   h += '<div class="card row"><div class="qr" style="width:96px">' + qrSvg(linkFor(id), 3) + '</div><div class="grow"><b>' + TYPE_NAME[l.type] + '</b><div class="small mut">' + sum(l.cards) + ' cards · ' + Object.keys(l.cards).length + ' different' + (locValue(l) ? ' · worth ' + usd(locValue(l)) : '') + (paid(l) ? ' · paid ' + paid(l) : '') + '</div><div class="small mut">Scan this label with your phone camera to open this page.</div></div></div>';
-  h += '<input type="search" id="locq" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards">';
+  h += '<input type="search" id="locq" autocomplete="off" autocorrect="off" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards">';
   h += '<div class="card" style="margin-top:10px"><ul class="list" id="loclist">' + locRows(l, '') + '</ul></div>';
   h += '<div class="btnrow"><button class="btn pri" data-act="addcards" data-id="' + esc(id) + '">Add cards</button><button class="btn" data-act="rename" data-id="' + esc(id) + '">Rename</button>' + (!sum(l.cards) && !dk ? '<button class="btn" data-act="delloc" data-id="' + esc(id) + '">Delete</button>' : '') + '</div>';
   return h;
@@ -326,7 +326,8 @@ function vLoc(id){
 function locRows(l, q){
   const names = Object.keys(l.cards).filter(n => n.toLowerCase().includes(q.toLowerCase())).sort();
   if (!names.length) return '<li class="mut">' + (q ? 'No match' : 'Empty. Add cards or pull a deck into it.') + '</li>';
-  return names.map(n => { const pr = (l.prints || {})[n] || []; const sub = pr.length === 1 ? printLine(pr[0]) : pr.length > 1 ? pr.length + ' printings' + (pr.some(x => x.f) ? ' · incl. foil' : '') : '';
+  return names.map(n => { const pr = (l.prints || {})[n] || []; const mk = pr.length ? pr.reduce((a, x) => a + marketOf(cardOf(n, x.id), x.f) * x.q, 0) / Math.max(1, pr.reduce((a, x) => a + x.q, 0)) : marketOf(cardOf(n));
+    const sub = [pr.length === 1 ? printLine(pr[0]) : pr.length > 1 ? pr.length + ' printings' + (pr.some(x => x.f) ? ' · incl. foil' : '') : '', mk ? usd(mk) + (l.cards[n] > 1 ? ' each' : '') : ''].filter(Boolean).join(' · ');
     return '<li>' + thumb(cardOf(n, pr[0] && pr[0].id)) + '<span class="qty">' + l.cards[n] + '×</span><button class="grow tapname" data-act="card" data-id="' + esc(l.id) + '" data-name="' + esc(n) + '"><span>' + esc(n) + '</span>' + (sub ? '<span class="small mut" style="display:block">' + esc(sub) + '</span>' : '') + '</button><button class="btn" style="min-height:36px;padding:0 12px" data-act="move" data-id="' + esc(l.id) + '" data-name="' + esc(n) + '">Move</button></li>'; }).join('');
 }
 function vFind(){
