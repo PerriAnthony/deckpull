@@ -132,7 +132,7 @@ function sDeckCard(id, name, sec){
   h += '<div class="card" style="margin-top:10px">' + Object.entries(SECTIONS).map(([k, v]) => '<div class="row" style="padding:6px 0"><span class="grow">' + v + '</span><div class="step"><button type="button" data-act="dq" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-sec="' + k + '" data-d="-1" aria-label="Fewer">−</button><span>' + q(k) + '</span><button type="button" data-act="dq" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-sec="' + k + '" data-d="1" aria-label="More">+</button></div></div>').join('') + '</div>';
   const where = whereIs(name);
   h += '<div class="small mut">' + (where.length ? 'You own: ' + esc(where.map(o => o.qty + '× ' + o.loc.name).join(', ')) : 'You don\'t own this card.') + '</div>';
-  h += '<div class="btnrow">' + (q('cards') && d.commander !== name ? '<button class="btn" data-act="dcmd" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Make commander</button>' : '') + (c && c.uri ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.uri) + '">Scryfall</a>' : '') + '<button class="btn" data-act="close">Done</button></div>';
+  h += '<div class="btnrow">' + (q('cards') && d.commander !== name ? '<button class="btn" data-act="dcmd" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Make commander</button>' : '') + (c && c.uri ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.uri) + '">Scryfall</a>' : '') + (S.locs[d.home] && S.locs[d.home].cards[name] ? '<button class="btn" data-act="cremove" data-id="' + esc(d.home) + '" data-name="' + esc(name) + '">Remove…</button>' : '') + '<button class="btn" data-act="close">Done</button></div>';
   sheet(h);
 }
 async function deckQty(id, name, sec, delta){

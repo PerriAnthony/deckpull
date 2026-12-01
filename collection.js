@@ -22,7 +22,7 @@ function sCard(id, name){
   h += '<label class="f" for="ctags">Tags</label><input type="text" id="ctags" data-name="' + esc(name) + '" value="' + esc(tagsOf(name).join(', ')) + '" placeholder="e.g. trade, ramp, upgrade" autocomplete="off">';
   if (other.length) h += '<div class="small mut" style="margin-top:8px">' + (l ? 'Also in ' : 'In ') + esc(other.map(o => o.qty + '× ' + o.loc.name).join(', ')) + '</div>';
   if (decks.length) h += '<div class="small mut">Used in ' + esc(decks.map(d => d.name).join(', ')) + '</div>';
-  h += '<div class="btnrow">' + (c && c.uri ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.uri) + '">Scryfall</a>' : '') + '<button class="btn" data-act="towant" data-name="' + esc(name) + '">Want more</button>' + (l ? '<button class="btn pri" data-act="move" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Move</button>' : '') + '<button class="btn" data-act="close">Done</button></div>';
+  h += '<div class="btnrow">' + (c && c.uri ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.uri) + '">Scryfall</a>' : '') + '<button class="btn" data-act="towant" data-name="' + esc(name) + '">Want more</button>' + (l ? '<button class="btn" data-act="cremove" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Remove</button><button class="btn pri" data-act="move" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Move</button>' : '') + '<button class="btn" data-act="close">Done</button></div>';
   sheet(h);
 }
 document.addEventListener('change', async e => {
@@ -31,6 +31,44 @@ document.addEventListener('change', async e => {
   S.meta.tags = S.meta.tags || {}; if (tags.length) S.meta.tags[n] = [...new Set(tags)]; else delete S.meta.tags[n];
   await put(S.meta); toast('Tags saved');
 });
+/* remove copies: from the deck only (card goes to another box), from the deck and the collection, or from the collection only */
+function sRemove(id, name){
+  const l = S.locs[id]; if (!l || !l.cards[name]) return;
+  const dk = l.type === 'deckbox' ? deckOfBox(id) : null, inDeck = !!(dk && (dk.cards[name] || (dk.side || {})[name]));
+  const have = l.cards[name], dests = Object.values(S.locs).filter(x => x.id !== id).sort((a, b) => !!b.cards[name] - !!a.cards[name] || (a.type === 'deckbox') - (b.type === 'deckbox') || (a.type === 'binder') - (b.type === 'binder') || a.name.localeCompare(b.name));
+  const opt = (v, title, sub, on) => '<label class="check"><input type="radio" name="rmode" value="' + v + '"' + (on ? ' checked' : '') + '> <span><b>' + title + '</b><span class="small mut" style="display:block">' + sub + '</span></span></label>';
+  let h = '<h2>Remove ' + esc(name) + '</h2><form id="frm">';
+  if (have > 1) h += '<label class="f" for="rmq">How many</label><select id="rmq">' + Array.from({length:have}, (_, i) => '<option' + (i === 0 ? ' selected' : '') + '>' + (i + 1) + '</option>').join('') + '</select>';
+  if (inDeck) {
+    h += opt('deck', 'Remove from the deck only', 'It comes off the ' + esc(dk.name) + ' list and the card goes to another box.', true);
+    h += '<div id="rmdestw" style="margin:0 0 6px 32px"><select id="rmdest" aria-label="Put it in">' + (dests.length ? dests.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') : '') + '<option value="__new">New storage box</option></select></div>';
+    h += opt('both', 'Remove from the deck and my collection', 'Sold, traded or lost. It comes off the list and the copy is deleted.', false);
+    h += opt('coll', 'Remove from my collection only', 'The copy is deleted, but the deck still lists it, so it shows as missing.', false);
+  } else h += '<p class="small mut">The ' + (have > 1 ? 'copies are' : 'copy is') + ' deleted from ' + esc(l.name) + ' and your collection. To put it somewhere else, use Move instead.</p><input type="hidden" name="rmode" value="coll">';
+  h += '<div class="btnrow"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Remove</button></div></form>';
+  sheet(h);
+  const sync = () => { const w = $('#rmdestw'), m = document.querySelector('input[name=rmode]:checked'); if (w) w.hidden = !m || m.value !== 'deck'; };
+  document.querySelectorAll('input[name=rmode]').forEach(r => r.addEventListener('change', sync)); sync();
+  $('#frm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = $('#rmq') ? +$('#rmq').value : 1, m = (document.querySelector('input[name=rmode]:checked') || document.querySelector('input[name=rmode]')).value;
+    const taken = takePrints(l, name, q); l.cards[name] -= q; if (l.cards[name] <= 0) delete l.cards[name];
+    let where = '';
+    if (m === 'deck') {
+      let dest = S.locs[$('#rmdest').value];
+      if (!dest) { dest = {kind:'loc', id:uid('l'), type:'box', name:'Storage box', cards:{}}; }
+      dest.cards[name] = (dest.cards[name] || 0) + q; addPrints(dest, name, taken); await put(dest); where = ' and put in ' + dest.name;
+    }
+    if (m === 'deck' || m === 'both') {
+      let left = q; for (const sec of ['cards', 'side']) { const t = dk[sec] || {}; const k = Math.min(left, t[name] || 0); if (k) { t[name] -= k; left -= k; if (!t[name]) delete t[name]; } }
+      if (!dk.cards[name] && !(dk.side || {})[name]) { if (dk.commander === name) dk.commander = null; if (dk.prints) delete dk.prints[name]; }
+      await put(dk);
+    }
+    await put(l); close(); render();
+    toast(q + '× ' + name + (m === 'deck' ? ' taken out of ' + dk.name + where : m === 'both' ? ' removed from ' + dk.name + ' and your collection' : ' removed from your collection'));
+  });
+}
+ACTIONS.cremove = (id, a) => sRemove(a.dataset.id, a.dataset.name);
 ACTIONS.towant = async (id, a) => { const n = a.dataset.name; S.want.cards[n] = (S.want.cards[n] || 0) + 1; await put(S.want); toast(n + ' on your wishlist'); };
 
 /* edit one printing group (or give plain copies details); can split off part of a group */
