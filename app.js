@@ -50,13 +50,13 @@ async function boot(){
 const SF = 'https://api.scryfall.com';
 const CARD = new Map();          // 'id:<scryfall id>' or 'n:<lowercase name>' -> slim card
 const DAY = 864e5;
-let sfLast = 0, sfBusy = '', sfFail = false;
+let sfLast = 0, sfBusy = '', sfFail = false, sfErr = '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function sf(path, body){
   const wait = Math.max(0, sfLast + 120 - Date.now()); sfLast = Date.now() + wait; if (wait) await sleep(wait);
   const r = await fetch(SF + path, body ? {method:'POST', headers:{'Content-Type':'application/json', Accept:'application/json'}, body:JSON.stringify(body)} : {headers:{Accept:'application/json'}});
   if (r.status === 429) { await sleep(1000); return sf(path, body); }
-  if (!r.ok && r.status !== 404) throw new Error('Scryfall ' + r.status);
+  if (!r.ok && r.status !== 404) { let d = ''; try { d = (await r.json()).details || ''; } catch(x) {} throw new Error('Scryfall ' + r.status + (d ? ': ' + d : '')); }
   return r.json();
 }
 function slim(c){
@@ -82,17 +82,23 @@ async function enrich(force){
   for (const d of Object.values(S.decks)) for (const n of Object.keys(d.cards)) want(n);
   const idents = [...[...ids].map(id => ({id})), ...[...names].map(name => ({name}))];
   if (!idents.length) return;
-  let done = 0; sfFail = false;
-  try {
-    for (let i = 0; i < idents.length; i += 75) {
-      sfBusy = 'Updating card data ' + done + ' of ' + idents.length; syncLabel();
-      const res = await sf('/cards/collection', {identifiers: idents.slice(i, i + 75)});
-      await cacheCards(res.data || []); done += Math.min(75, idents.length - i);
+  let done = 0, failed = 0; sfFail = false; sfErr = '';
+  for (let i = 0; i < idents.length; i += 75) {
+    sfBusy = 'Card data ' + Math.round(done / idents.length * 100) + '%'; syncLabel();
+    const chunk = idents.slice(i, i + 75);
+    let ok = false;
+    for (let t = 0; t < 3 && !ok; t++) {
+      try { const res = await sf('/cards/collection', {identifiers: chunk}); await cacheCards(res.data || []); ok = true; }
+      catch(e) { sfErr = String(e && e.message || e); await sleep(800 * (t + 1)); }
     }
-  } catch(e) { sfFail = true; }
-  sfBusy = ''; render();
+    if (!ok) failed += chunk.length;
+    done += chunk.length;
+    if (i % 750 === 0) render();
+  }
+  sfFail = failed > 0; sfBusy = ''; render();
+  if (failed) toast('Card data missing for ' + failed + ' cards. Tap Refresh prices to retry.');
 }
-function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Offline: card data paused' : 'On this phone'); }
+function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : 'On this phone'); }
 const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
 const usd = v => '$' + (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
 function locValue(l){
@@ -292,7 +298,7 @@ function vBoxes(){
   const locs = Object.values(S.locs);
   if (!locs.length && !Object.keys(S.decks).length) return emptyState();
   const total = locs.reduce((a, l) => a + sum(l.cards), 0), val = locs.reduce((a, l) => a + locValue(l), 0);
-  let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value (Scryfall, USD)</div></div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh prices</button></div></div>';
+  let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value (Scryfall, USD)</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh prices</button></div></div>';
   for (const t of ['box', 'binder', 'deckbox']) {
     const ls = locs.filter(l => l.type === t).sort((a, b) => a.name.localeCompare(b.name)); if (!ls.length) continue;
     h += '<div class="sec">' + TYPE_NAME[t] + (t === 'deckbox' ? 'es' : 's') + '</div>';
