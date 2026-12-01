@@ -5,6 +5,7 @@ const ICON = {
   deckbox:'<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 8h12"/></svg>'
 };
 const ROUTES = {}, ACTIONS = {};
+const DESKTOP = matchMedia('(min-width:1000px) and (pointer:fine)');   // computers: no camera scanning
 const TYPE_NAME = {box:'Storage box', binder:'Binder', deckbox:'Deckbox'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = p => p + Math.random().toString(36).slice(2, 8);
@@ -306,7 +307,10 @@ function header(title, back){
   $('#hdr').innerHTML = (back ? '<button class="back" aria-label="Back" data-go="' + esc(back) + '">‹</button>' : '') + '<h1></h1>' + '<span class="sync"></span>';
   $('#hdr h1').textContent = title; syncLabel();
 }
-function locIcon(l){ return '<span class="ico">' + ICON[l.type] + '</span>'; }
+function artOf(name){ const c = name && cardOf(name); return c && c.normal ? c.normal.replace('/normal/', '/art_crop/') : ''; }
+const artStyle = name => { const a = artOf(name); return a ? ' style="--art:url(&quot;' + esc(a) + '&quot;)"' : ''; };
+function ciPips(name){ const c = name && cardOf(name); return c && c.ci && c.ci.length ? mana(c.ci.map(x => '{' + x + '}').join('')) : ''; }
+function locIcon(l){ return '<span class="ico k-' + l.type + '">' + ICON[l.type] + '</span>'; }
 function statusPill(p){
   if (!p.pulls.length && !p.missing.length && !p.back.length) return '<span class="pill p-ok">Ready to play</span>';
   return (p.pulls.length ? '<span class="pill p-pull">' + p.pulls.reduce((a,x)=>a+x.qty,0) + ' to pull</span> ' : '') + (p.missing.length ? '<span class="pill p-miss">' + p.missing.reduce((a,x)=>a+x.qty,0) + ' missing</span>' : '') + (p.back.length && !p.pulls.length ? '<span class="pill p-ok">' + p.back.length + ' to put back</span>' : '');
@@ -325,12 +329,12 @@ function vDecks(){
   header('Decklists');
   const decks = Object.values(S.decks).sort((a, b) => a.name.localeCompare(b.name));
   if (!decks.length && !Object.keys(S.locs).length) return emptyState();
-  let h = '<p class="mut" style="margin:0 0 14px">Pick the deck you want tonight. DeckPull tells you what to pull from which box.</p>';
+  let h = '<p class="lede">Pick tonight\'s deck. DeckPull tells you what to pull, and from which box.</p>';
   for (const d of decks) {
     const p = plan(d);
-    h += '<a class="tap" href="#deck-' + esc(d.id) + '"><div class="row"><div class="grow"><div class="deckname">' + esc(d.name) + '</div><div class="small mut">' + esc(d.commander || 'No commander set') + ' · ' + p.inBox + ' of ' + p.total + ' in its deckbox</div></div></div><div style="margin-top:8px">' + statusPill(p) + '</div>' + meter(p) + '</a>';
+    h += '<a class="tap decktile' + (artOf(d.commander) ? ' hasart' : '') + '" href="#deck-' + esc(d.id) + '"' + artStyle(d.commander) + '><div class="art"><span class="mana">' + ciPips(d.commander) + '</span></div><div class="body"><div class="deckname">' + esc(d.name) + '</div><div class="small mut">' + esc(d.commander || 'No commander set') + '</div><div class="row" style="margin-top:10px"><div class="grow">' + statusPill(p) + '</div><span class="small mut">' + p.inBox + '/' + p.total + ' in box</span></div>' + meter(p) + '</div></a>';
   }
-  h += '<div class="btnrow"><button class="btn pri" data-act="import">Import a deck</button><button class="btn" data-act="newdeck">New empty deck</button><a class="btn" href="#want">Wishlist (' + sum(S.want.cards) + ')</a></div>';
+  h += '<div class="btnrow actions"><button class="btn pri" data-act="import">Import a decklist</button><button class="btn" data-act="newdeck">New empty deck</button><a class="btn" href="#want">Wishlist (' + sum(S.want.cards) + ')</a></div>';
   if (!decks.length) h = '<div class="note">You have boxes but no decks yet. Paste a Moxfield list to add one.</div>' + h;
   return h;
 }
@@ -344,7 +348,7 @@ function vDeck(id){
   header(d.name, 'decks');
   const p = plan(d), home = S.locs[d.home];
   const pu = p.pulls.reduce((a,x)=>a+x.qty,0), mi = p.missing.reduce((a,x)=>a+x.qty,0);
-  let h = '<div class="hero"><div class="mut small">' + esc(d.commander || 'Commander deck') + '</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + p.inBox + '<span style="font-size:22px;opacity:.7">/' + p.total + '</span></div><div class="grow mut small" style="padding-bottom:6px">cards in ' + esc(home ? home.name : 'no deckbox') + '</div></div>' + (deckValue(d) ? '<div class="mut small" style="margin-top:4px">Deck value about ' + usd(deckValue(d)) + '</div>' : '') +
+  let h = '<div class="hero' + (artOf(d.commander) ? ' hasart' : '') + '"' + artStyle(d.commander) + '><div class="mut small">' + esc(d.commander || 'Commander deck') + '</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + p.inBox + '<span style="font-size:22px;opacity:.7">/' + p.total + '</span></div><div class="grow mut small" style="padding-bottom:6px">cards in ' + esc(home ? home.name : 'no deckbox') + '</div></div>' + (deckValue(d) ? '<div class="mut small" style="margin-top:4px">Deck value about ' + usd(deckValue(d)) + '</div>' : '') +
     '<div class="stats"><div><b>' + pu + '</b><span>to pull</span></div><div><b>' + mi + '</b><span>missing</span></div><div><b>' + p.back.reduce((a,x)=>a+x.qty,0) + '</b><span>to put back</span></div></div></div>';
   if (p.pulls.length || p.back.length) h += '<a class="btn pull wide" href="#pull-' + esc(d.id) + '">Build it for tonight</a>';
   else if (!p.missing.length) h += '<div class="note"><b>Ready to play.</b> Every card is in its deckbox.</div>';
@@ -411,10 +415,10 @@ function vBoxes(){
   let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value · ' + esc((SOURCES[S.meta.source] || SOURCES.tcgplayer).label.split(' (')[0]) + '</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh</button><a class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" href="#settings" aria-label="Settings">Settings</a></div>' + (S.meta.pricesAt ? '<div class="small mut" style="margin-top:6px">Prices updated ' + new Date(S.meta.pricesAt).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + '</div>' : '') + '</div>';
   for (const t of ['binder', 'box', 'deckbox']) {
     const ls = locs.filter(l => l.type === t).sort((a, b) => a.name.localeCompare(b.name)); if (!ls.length) continue;
-    h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + TYPE_NAME[t] + (t === 'deckbox' ? 'es' : 's') + ' (' + ls.length + ')</div>' + '</div>';
-    h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
+    h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + ({binder:'Binders', box:'Storage boxes', deckbox:'Deckboxes'})[t] + ' (' + ls.length + ')</div>' + '</div>';
+    h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap loctile k-' + l.type + '" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
-  h += '<div class="btnrow"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a></div>';
+  h += '<div class="btnrow actions"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a></div>';
   h += '<details style="margin-top:24px"><summary class="small mut">Backup and reset</summary><p class="small mut">' + (Sync.on() ? 'Your collection syncs to your account. A backup file is still a good idea now and then.' : 'Your collection is saved on this phone only. Save a backup file now and then, and use it to move to another device.') + '</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div><div class="btnrow"><button class="btn" data-act="wipe">Clear everything</button></div></details>';
   return h;
 }
@@ -473,6 +477,7 @@ function render(){
   const r = (location.hash || '#decks').slice(1);
   if (r !== route) { if (!r.startsWith('pull-')) picks = {}; route = r; window.scrollTo(0, 0); }
   const [k, ...rest] = r.split('-'); const id = rest.join('-');
+  if (k === 'scan' && DESKTOP.matches) { location.replace('#boxes'); return; }
   if (k !== 'scan') { stopScan(); if (window.stopCardScan) stopCardScan(); }
   if (r.startsWith('share=')) { $('#view').innerHTML = vShare(r.slice(6)); return; }
   const v = ROUTES[k] ? () => ROUTES[k](id) : ({decks:vDecks, boxes:vBoxes, find:vFind, labels:vLabels, scan:vScan, deck:()=>vDeck(id), pull:()=>vPull(id), loc:()=>vLoc(id)}[k] || vDecks);
