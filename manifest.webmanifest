@@ -1,0 +1,14 @@
+{
+  "name": "DeckPull",
+  "short_name": "DeckPull",
+  "description": "Know which box every Magic card is in, and build tonight's deck with a pull list.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f4a3a",
+  "theme_color": "#0f4a3a",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
