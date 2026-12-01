@@ -82,7 +82,7 @@ function deckList(d){
   h += issues.length ? '<details class="note" style="border-left:4px solid var(--miss)"><summary>' + issues.length + ' deck check' + (issues.length === 1 ? '' : 's') + ' to look at</summary><ul style="margin:6px 0 0;padding-left:18px">' + issues.slice(0, 40).map(x => '<li class="small">' + esc(x) + '</li>').join('') + '</ul></details>' : '<div class="note" style="border-left:4px solid var(--ok)">Legal for ' + FORMATS[f].label + '.</div>';
   h += '<form id="dadd" class="card" style="padding:10px 12px"><div class="row" style="gap:8px"><input type="search" id="daddq" data-id="' + esc(d.id) + '" autocomplete="off" placeholder="Add a card" style="flex:1"><select id="daddsec" style="width:auto">' + Object.entries(SECTIONS).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></div><div id="daddres" class="ac"></div></form>';
   h += sectionList(d, 'cards') + sectionList(d, 'side') + sectionList(d, 'maybe');
-  if (d.commander) h += '<div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(edhrecUrl(d.commander)) + '">EDHREC suggestions for ' + esc(d.commander.split(',')[0]) + '</a></div>';
+  if (d.commander) h += '<div class="btnrow"><button class="btn" data-act="dtab" data-id="' + esc(d.id) + '" data-tab="ideas">EDHREC suggestions for ' + esc(d.commander.split(',')[0]) + '</button></div>';
   return h;
 }
 function edhrecUrl(n){ const c = cardOf(n); if (c && c.edhrec) return c.edhrec; return 'https://edhrec.com/commanders/' + n.toLowerCase().split(' // ')[0].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 -]/g, '').trim().replace(/\s+/g, '-'); }
@@ -234,22 +234,22 @@ async function loadEdh(d){
   try {
     const r = await fetch('https://json.edhrec.com/pages/commanders/' + slug + '.json'); if (!r.ok) throw new Error(r.status === 404 ? 'EDHREC has no page for this commander' : 'EDHREC ' + r.status);
     const j = await r.json(), lists = ((j.container || {}).json_dict || {}).cardlists || [];
-    EDH[slug] = {state:'ok', decks:j.num_decks_avg || j.potential_decks || 0, lists:lists.map(l => ({h:l.header, cards:(l.cardviews || []).map(c => ({n:c.name, syn:c.synergy, inc:c.inclusion, pot:c.potential_decks}))}))};
+    EDH[slug] = {state:'ok', decks:j.num_decks_avg || j.potential_decks || 0, lists:lists.map(l => ({h:l.header, cards:(l.cardviews || []).map(c => ({n:c.name, syn:c.synergy, inc:c.inclusion != null ? c.inclusion : c.num_decks, pot:c.potential_decks}))}))};
   } catch(e) { EDH[slug] = {state:'error', err:e instanceof TypeError ? 'Couldn\'t reach EDHREC from this browser' : e.message}; }
   if (route === 'deck-' + d.id) render();
 }
-let ideasOwned = true;
+let ideasOwned = false;
 function deckIdeas(d){
   const slug = edhSlug(d.commander), e = EDH[slug];
   if (!e) { setTimeout(() => loadEdh(d), 0); return '<p class="mut">Loading EDHREC suggestions for ' + esc(d.commander) + '…</p>'; }
   if (e.state === 'loading') return '<p class="mut">Loading EDHREC suggestions for ' + esc(d.commander) + '…</p>';
-  if (e.state === 'error') return '<div class="note">' + esc(e.err) + '.</div><div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(edhrecUrl(d.commander)) + '">Open EDHREC</a><button class="btn" data-act="edhretry" data-id="' + esc(d.id) + '">Try again</button></div>';
+  if (e.state === 'error') return '<div class="note">' + esc(e.err) + '.</div><div class="btnrow"><button class="btn" data-act="edhretry" data-id="' + esc(d.id) + '">Try again</button></div>';
   const inDeck = n => d.cards[n] || (d.side || {})[n] || (d.maybe || {})[n];
   const ownedAt = n => Object.values(S.locs).filter(l => l.cards[n] && l.id !== d.home).map(l => l.name);
-  let h = '<p class="small mut" style="margin:0 0 10px">From EDHREC. Cards already in this deck are hidden.</p><div class="checks"><label><input type="checkbox" id="ideasown"' + (ideasOwned ? ' checked' : '') + '> Only cards I own</label></div>';
+  let h = '<p class="small mut" style="margin:0 0 10px">From EDHREC. Cards you own are listed first; cards already in this deck are hidden.</p><div class="checks"><label><input type="checkbox" id="ideasown"' + (ideasOwned ? ' checked' : '') + '> Only cards I own</label></div>';
   let shown = 0;
   for (const l of e.lists) {
-    const rows = l.cards.filter(c => !inDeck(c.n)).map(c => ({...c, at:ownedAt(c.n)})).filter(c => !ideasOwned || c.at.length);
+    const rows = l.cards.filter(c => !inDeck(c.n)).map(c => ({...c, at:ownedAt(c.n)})).filter(c => !ideasOwned || c.at.length).sort((a, b) => !!b.at.length - !!a.at.length);
     if (!rows.length) continue; shown += rows.length;
     h += '<div class="sec">' + esc(l.h) + ' (' + rows.length + ')</div><div class="card"><ul class="list">' + rows.slice(0, 40).map(c => {
       const k = cardOf(c.n), pct = c.pot ? Math.round(c.inc / c.pot * 100) : 0;
@@ -257,7 +257,7 @@ function deckIdeas(d){
     }).join('') + '</ul></div>';
   }
   if (!shown) h += '<div class="note">' + (ideasOwned ? 'None of EDHREC\'s suggestions are in your boxes. Untick "Only cards I own" to see them all.' : 'Nothing new to suggest.') + '</div>';
-  return h + '<div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(edhrecUrl(d.commander)) + '">Open EDHREC</a></div>';
+  return h;
 }
 document.addEventListener('change', e => { if (e.target.id === 'ideasown') { ideasOwned = e.target.checked; render(); } });
 ACTIONS.ideaadd = async (id, a) => { await deckQty(id, a.dataset.name, a.dataset.sec, 1); toast(a.dataset.name + ' added to ' + SECTIONS[a.dataset.sec]); enrich(); render(); };
