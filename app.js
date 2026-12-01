@@ -116,7 +116,7 @@ async function enrich(force){
   for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) want(n);
   for (const n of Object.keys(S.want.cards || {})) want(n);
   const idents = [...[...ids].map(id => ({id})), ...[...names].map(name => ({name}))];
-  if (!idents.length) return;
+  if (!idents.length) { resolveNames().then(autoCommanders); return; }
   let done = 0, failed = 0; sfFail = false; sfErr = '';
   for (let i = 0; i < idents.length; i += 75) {
     sfBusy = 'Card data ' + Math.round(done / idents.length * 100) + '%'; syncLabel();
@@ -131,7 +131,7 @@ async function enrich(force){
     if (i % 750 === 0) render();
   }
   sfFail = failed > 0; sfBusy = ''; if (!failed) { S.meta.pricesAt = Date.now(); put(S.meta, true); } render();
-  if (!failed) resolveNames();
+  if (!failed) resolveNames().then(autoCommanders);
   if (failed) toast('Card data missing for ' + failed + ' cards. Tap Refresh prices to retry.');
 }
 /* Names Scryfall's exact lookup missed (flip cards written "Front / Back", alternate names such as Summoner's Rift for
@@ -310,6 +310,21 @@ function header(title, back){
 function artOf(name){ const c = name && cardOf(name); return c && c.normal ? c.normal.replace('/normal/', '/art_crop/') : ''; }
 const artStyle = name => { const a = artOf(name); return a ? ' style="--art:url(&quot;' + esc(a) + '&quot;)"' : ''; };
 function ciPips(name){ const c = name && cardOf(name); return c && c.ci && c.ci.length ? mana(c.ci.map(x => '{' + x + '}').join('')) : ''; }
+// The card whose art fronts a deck: one picked by hand, the commander, a legendary creature, else the priciest card.
+function deckArt(d){
+  if (d.art && d.cards[d.art]) return d.art;
+  if (d.commander) return d.commander;
+  const names = Object.keys(d.cards), legend = names.find(n => { const c = cardOf(n); return c && /legendary/i.test(c.type) && /creature/i.test(c.type); });
+  return legend || names.filter(n => cardOf(n)).sort((a, b) => marketOf(cardOf(b)) - marketOf(cardOf(a)))[0] || '';
+}
+// Commander decks imported without a Commander heading: if exactly one legendary creature is in the list, it's the commander.
+async function autoCommanders(){
+  for (const d of Object.values(S.decks)) {
+    if (d.commander || (d.format && d.format !== 'commander') || sum(d.cards) < 90) continue;
+    const ls = Object.keys(d.cards).filter(n => { const c = cardOf(n); return c && /legendary/i.test(c.type) && /creature|planeswalker/i.test(c.type) && (!/planeswalker/i.test(c.type) || /can be your commander/i.test(c.oracle || '')); });
+    if (ls.length === 1) { d.commander = ls[0]; await put(d); toast(ls[0] + ' set as the commander of ' + d.name); }
+  }
+}
 function locIcon(l){ return '<span class="ico k-' + l.type + '">' + ICON[l.type] + '</span>'; }
 function statusPill(p){
   if (!p.pulls.length && !p.missing.length && !p.back.length) return '<span class="pill p-ok">Ready to play</span>';
@@ -332,7 +347,7 @@ function vDecks(){
   let h = '<p class="lede">Pick tonight\'s deck. DeckPull tells you what to pull, and from which box.</p>';
   for (const d of decks) {
     const p = plan(d);
-    h += '<a class="tap decktile' + (artOf(d.commander) ? ' hasart' : '') + '" href="#deck-' + esc(d.id) + '"' + artStyle(d.commander) + '><div class="art"><span class="mana">' + ciPips(d.commander) + '</span></div><div class="body"><div class="deckname">' + esc(d.name) + '</div><div class="small mut">' + esc(d.commander || 'No commander set') + '</div><div class="row" style="margin-top:10px"><div class="grow">' + statusPill(p) + '</div><span class="small mut">' + p.inBox + '/' + p.total + ' in box</span></div>' + meter(p) + '</div></a>';
+    h += '<a class="tap decktile' + (artOf(deckArt(d)) ? ' hasart' : '') + '" href="#deck-' + esc(d.id) + '"' + artStyle(deckArt(d)) + '><div class="art"><span class="mana">' + ciPips(d.commander || deckArt(d)) + '</span></div><div class="body"><div class="deckname">' + esc(d.name) + '</div><div class="small mut">' + esc(d.commander || 'No commander set') + '</div><div class="row" style="margin-top:10px"><div class="grow">' + statusPill(p) + '</div><span class="small mut">' + p.inBox + '/' + p.total + ' in box</span></div>' + meter(p) + '</div></a>';
   }
   h += '<div class="btnrow actions"><button class="btn pri" data-act="import">Import a decklist</button><button class="btn" data-act="newdeck">New empty deck</button><a class="btn" href="#want">Wishlist (' + sum(S.want.cards) + ')</a></div>';
   if (!decks.length) h = '<div class="note">You have boxes but no decks yet. Paste a Moxfield list to add one.</div>' + h;
@@ -348,7 +363,7 @@ function vDeck(id){
   header(d.name, 'decks');
   const p = plan(d), home = S.locs[d.home];
   const pu = p.pulls.reduce((a,x)=>a+x.qty,0), mi = p.missing.reduce((a,x)=>a+x.qty,0);
-  let h = '<div class="hero' + (artOf(d.commander) ? ' hasart' : '') + '"' + artStyle(d.commander) + '><div class="mut small">' + esc(d.commander || 'Commander deck') + '</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + p.inBox + '<span style="font-size:22px;opacity:.7">/' + p.total + '</span></div><div class="grow mut small" style="padding-bottom:6px">cards in ' + esc(home ? home.name : 'no deckbox') + '</div></div>' + (deckValue(d) ? '<div class="mut small" style="margin-top:4px">Deck value about ' + usd(deckValue(d)) + '</div>' : '') +
+  let h = '<div class="hero' + (artOf(deckArt(d)) ? ' hasart' : '') + '"' + artStyle(deckArt(d)) + '><div class="mut small">' + esc(d.commander || 'Commander deck') + '</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + p.inBox + '<span style="font-size:22px;opacity:.7">/' + p.total + '</span></div><div class="grow mut small" style="padding-bottom:6px">cards in ' + esc(home ? home.name : 'no deckbox') + '</div></div>' + (deckValue(d) ? '<div class="mut small" style="margin-top:4px">Deck value about ' + usd(deckValue(d)) + '</div>' : '') +
     '<div class="stats"><div><b>' + pu + '</b><span>to pull</span></div><div><b>' + mi + '</b><span>missing</span></div><div><b>' + p.back.reduce((a,x)=>a+x.qty,0) + '</b><span>to put back</span></div></div></div>';
   if (p.pulls.length || p.back.length) h += '<a class="btn pull wide" href="#pull-' + esc(d.id) + '">Build it for tonight</a>';
   else if (!p.missing.length) h += '<div class="note"><b>Ready to play.</b> Every card is in its deckbox.</div>';

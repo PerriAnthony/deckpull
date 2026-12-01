@@ -135,7 +135,7 @@ function sDeckCard(id, name, sec){
   h += '<div class="card" style="margin-top:10px">' + Object.entries(SECTIONS).map(([k, v]) => '<div class="row" style="padding:6px 0"><span class="grow">' + v + '</span><div class="step"><button type="button" data-act="dq" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-sec="' + k + '" data-d="-1" aria-label="Fewer">−</button><span>' + q(k) + '</span><button type="button" data-act="dq" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-sec="' + k + '" data-d="1" aria-label="More">+</button></div></div>').join('') + '</div>';
   const where = whereIs(name);
   h += '<div class="small mut">' + (where.length ? 'You own: ' + esc(where.map(o => o.qty + '× ' + o.loc.name).join(', ')) : 'You don\'t own this card.') + '</div>';
-  h += '<div class="btnrow">' + (q('cards') && d.commander !== name ? '<button class="btn" data-act="dcmd" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Make commander</button>' : '') + (c && c.uri ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.uri) + '">Scryfall</a>' : '') + (S.locs[d.home] && S.locs[d.home].cards[name] ? '<button class="btn" data-act="cremove" data-id="' + esc(d.home) + '" data-name="' + esc(name) + '">Remove…</button>' : '') + '<button class="btn" data-act="close">Done</button></div>';
+  h += '<div class="btnrow">' + (q('cards') && d.commander !== name ? '<button class="btn" data-act="dcmd" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Make commander</button>' : '') + (q('cards') && deckArt(d) !== name && c && c.normal ? '<button class="btn" data-act="dart" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Use as deck art</button>' : '') + (c && c.uri ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.uri) + '">Scryfall</a>' : '') + (S.locs[d.home] && S.locs[d.home].cards[name] ? '<button class="btn" data-act="cremove" data-id="' + esc(d.home) + '" data-name="' + esc(name) + '">Remove…</button>' : '') + '<button class="btn" data-act="close">Done</button></div>';
   sheet(h);
 }
 async function deckQty(id, name, sec, delta){
@@ -148,6 +148,7 @@ async function deckQty(id, name, sec, delta){
 ACTIONS.dtab = (id, a) => { deckTab[id] = a.dataset.tab; render(); };
 ACTIONS.deckcard = (id, a) => sDeckCard(id, a.dataset.name, a.dataset.sec);
 ACTIONS.dq = async (id, a) => { await deckQty(id, a.dataset.name, a.dataset.sec, +a.dataset.d); sDeckCard(id, a.dataset.name); };
+ACTIONS.dart = async (id, a) => { const d = S.decks[id]; d.art = a.dataset.name; await put(d); close(); render(); toast('Deck art updated'); };
 ACTIONS.dcmd = async (id, a) => { const d = S.decks[id]; d.commander = a.dataset.name; await put(d); close(); render(); toast(a.dataset.name + ' is the commander'); };
 ACTIONS.hnew = id => { testHand.mull = 0; newHand(S.decks[id]); testHand.mull = 0; render(); };
 ACTIONS.hmull = id => { const m = testHand.mull + 1; newHand(S.decks[id]); testHand.mull = m; render(); };
