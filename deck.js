@@ -17,7 +17,7 @@ const isBasic = n => /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wast
 const anyNumber = n => /A deck can have any number of cards named|any number of cards named/i.test((cardOf(n) || {}).oracle || '');
 
 function deckText(d, arena){
-  const line = (n, q) => q + ' ' + n;
+  const line = (n, q) => { const x = !arena && (d.prints || {})[n]; return q + ' ' + n + (x && x.s ? ' (' + x.s.toUpperCase() + ')' + (x.n ? ' ' + x.n : '') : '') + (x && x.f ? ' *F*' : ''); };
   const out = [];
   if (d.commander) out.push('Commander', line(d.commander, 1), '');
   out.push('Deck', ...Object.entries(d.cards).filter(([n]) => n !== d.commander).sort((a, b) => a[0].localeCompare(b[0])).map(([n, q]) => line(n, n === d.commander ? q - 1 : q)).filter(l => !l.startsWith('0 ')));
