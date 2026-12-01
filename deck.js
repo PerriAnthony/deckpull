@@ -235,6 +235,9 @@ async function loadEdh(d){
     const r = await fetch('https://json.edhrec.com/pages/commanders/' + slug + '.json'); if (!r.ok) throw new Error(r.status === 404 ? 'EDHREC has no page for this commander' : 'EDHREC ' + r.status);
     const j = await r.json(), lists = ((j.container || {}).json_dict || {}).cardlists || [];
     EDH[slug] = {state:'ok', decks:j.num_decks_avg || j.potential_decks || 0, lists:lists.map(l => ({h:l.header, cards:(l.cardviews || []).map(c => ({n:c.name, syn:c.synergy, inc:c.inclusion != null ? c.inclusion : c.num_decks, pot:c.potential_decks}))}))};
+    // Suggested cards you don't own aren't cached yet: fetch their pictures and prices in batches.
+    const need = [...new Set(EDH[slug].lists.flatMap(l => l.cards.map(c => c.n)))].filter(n => !cardOf(n));
+    (async () => { for (let i = 0; i < need.length; i += 75) { try { const r = await sf('/cards/collection', {identifiers:need.slice(i, i + 75).map(name => ({name: name.split(' // ')[0]}))}); await cacheCards(r.data || []); } catch(x) {} if (route === 'deck-' + d.id && deckTab[d.id] === 'ideas') render(); } })();
   } catch(e) { EDH[slug] = {state:'error', err:e instanceof TypeError ? 'Couldn\'t reach EDHREC from this browser' : e.message}; }
   if (route === 'deck-' + d.id) render();
 }
