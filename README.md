@@ -5,6 +5,11 @@ A phone-first web app for the physical side of a Magic: The Gathering collection
 - Every copy of a card lives in exactly one place: a storage box, a binder or a deckbox.
 - Import decks from a Moxfield text export, and import your collection from a ManaBox CSV export (binders become binders, decks become deckboxes, set/foil/condition/price paid are kept).
 - Pick a deck for commander night and get a pull list grouped by box, including cards borrowed from other decks, cards to put back, and cards you don't own. Confirm the swaps and every box updates.
+- Deck building: main, sideboard and maybeboard, format legality and color-identity checks, mana curve and color stats, test hands with mulligans, EDHREC link, export as text, MTG Arena text or a share link.
+- Search the whole collection with filters or words like `t:creature o:"draw a card" usd>5 tag:trade is:free f:commander`, save searches, or search all of Scryfall.
+- Collection details: condition, language, foil, proxy, signed and altered per copy, tags, wishlist.
+- Prices from TCGplayer, Cardmarket or Cardhoarder (via Scryfall), shown in USD, CAD, EUR, GBP or AUD.
+- Card scanner: reads the set code and number (or the name) off a card with the camera, using Tesseract.js on the phone.
 - Card photos, types, mana costs and market prices come from the [Scryfall API](https://scryfall.com/docs/api) and are cached on the phone.
 - Each box gets a QR label. Scan it in the app (Scan tab) or with the phone camera to open that box; a deckbox shows what its deck is missing.
 
@@ -21,6 +26,7 @@ Everything is stored in the browser's IndexedDB on the device. Use **Boxes → B
 ## Third-party code
 
 - `vendor/qrcode.js`: qrcode-generator 1.4.4 by Kazuhiko Arase, MIT license.
+- `vendor/tesseract/`: Tesseract.js 5.1.1 and tesseract.js-core (Apache-2.0) with the English LSTM model from @tesseract.js-data/eng (MIT).
 - `vendor/jsQR.js`: jsQR 1.4.0 by Cosmo Wolfe, Apache-2.0 license (only loaded when the browser has no built-in QR detector).
 
 Card data and images are provided by Scryfall. DeckPull is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy and is not approved or endorsed by Wizards.

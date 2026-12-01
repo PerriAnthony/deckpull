@@ -1,10 +1,10 @@
-{
 const APP_URL = location.origin + location.pathname;
 const ICON = {
   box:'<svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
   binder:'<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M5 8h4M5 16h4"/></svg>',
   deckbox:'<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 8h12"/></svg>'
 };
+const ROUTES = {}, ACTIONS = {};
 const TYPE_NAME = {box:'Storage box', binder:'Binder', deckbox:'Deckbox'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = p => p + Math.random().toString(36).slice(2, 8);
@@ -12,7 +12,7 @@ const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const $ = s => document.querySelector(s);
 
 /* ---------- storage: IndexedDB on this device ---------- */
-let S = {locs:{}, decks:{}};
+let S = {locs:{}, decks:{}, meta:{kind:'meta', id:'meta'}, want:{kind:'want', id:'want', cards:{}}};
 let ready = false;
 const IDB = {
   db: null,
@@ -23,12 +23,12 @@ const IDB = {
   clear(store){ return new Promise((ok, no) => { const t = this.db.transaction(store, 'readwrite'); t.objectStore(store).clear(); t.oncomplete = ok; t.onerror = () => no(t.error); }); }
 };
 function absorb(docs){
-  const n = {locs:{}, decks:{}};
-  for (const d of docs) { if (!d || !d.id) continue; (d.kind === 'deck' ? n.decks : n.locs)[d.id] = d; }
-  S = n;
+  const n = {locs:{}, decks:{}, meta:{kind:'meta', id:'meta'}, want:{kind:'want', id:'want', cards:{}}};
+  for (const d of docs) { if (!d || !d.id) continue; if (d.kind === 'meta') n.meta = d; else if (d.kind === 'want') n.want = d; else (d.kind === 'deck' ? n.decks : n.locs)[d.id] = d; }
+  S = n; if (S.meta.fx) FX = {...S.meta.fx};
 }
 function put(doc){
-  (doc.kind === 'deck' ? S.decks : S.locs)[doc.id] = doc;
+  if (doc.kind === 'meta') S.meta = doc; else if (doc.kind === 'want') S.want = doc; else (doc.kind === 'deck' ? S.decks : S.locs)[doc.id] = doc;
   return IDB.putMany('docs', [JSON.parse(JSON.stringify(doc))]).catch(() => toast('Could not save on this phone'));
 }
 function drop(doc){
@@ -61,7 +61,9 @@ async function sf(path, body){
 }
 function slim(c){
   const f = (c.card_faces || [])[0] || {}, im = c.image_uris || f.image_uris || {};
-  return {id:c.id, name:c.name, set:c.set, set_name:c.set_name, cn:c.collector_number, rarity:c.rarity, type:c.type_line || f.type_line || '', mana:c.mana_cost || f.mana_cost || '', cmc:c.cmc || 0, ci:c.color_identity || [], small:im.small || '', normal:im.normal || '', prices:c.prices || {}, uri:c.scryfall_uri || '', ts:Date.now()};
+  return {id:c.id, name:c.name, set:c.set, set_name:c.set_name, cn:c.collector_number, rarity:c.rarity, type:c.type_line || f.type_line || '', mana:c.mana_cost || f.mana_cost || '', cmc:c.cmc || 0, ci:c.color_identity || [], small:im.small || '', normal:im.normal || '', prices:c.prices || {}, uri:c.scryfall_uri || '', ts:Date.now(), v:2,
+    oracle:c.oracle_text || (c.card_faces || []).map(x => x.oracle_text || '').join('\n'), colors:c.colors || f.colors || [], pt:c.power != null ? c.power + '/' + c.toughness : (f.power != null ? f.power + '/' + f.toughness : ''), loy:c.loyalty || f.loyalty || '',
+    legal:Object.fromEntries(['commander', 'standard', 'pioneer', 'modern', 'legacy', 'vintage', 'pauper', 'brawl', 'oathbreaker'].map(k => [k, (c.legalities || {})[k] || ''])), edhrec:(c.related_uris || {}).edhrec || '', rank:c.edhrec_rank || 0, prod:c.produced_mana || [], kw:c.keywords || [], released:c.released_at || '', back:((c.card_faces || [])[1] || {}).image_uris ? c.card_faces[1].image_uris.normal : ''};
 }
 function cacheCards(list){
   const rows = [];
@@ -73,13 +75,27 @@ function cacheCards(list){
   return IDB.putMany('cards', rows).catch(() => {});
 }
 function cardOf(name, id){ return (id && CARD.get('id:' + id)) || CARD.get('n:' + String(name).toLowerCase()) || CARD.get('n:' + String(name).split(' // ')[0].toLowerCase()) || null; }
-function marketOf(c, foil){ if (!c) return 0; const p = c.prices || {}; return parseFloat(foil ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)) || 0; }
+const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}, cardmarket:{label:'Cardmarket (via Scryfall)', cur:'EUR', get:(p, f) => f ? (p.eur_foil || p.eur) : (p.eur || p.eur_foil)}, cardhoarder:{label:'Cardhoarder (MTGO tix)', cur:'TIX', get:p => p.tix}};
+let FX = {};
+function marketOf(c, foil){
+  if (!c) return 0; const src = SOURCES[S.meta.source] || SOURCES.tcgplayer;
+  const v = parseFloat(src.get(c.prices || {}, foil)) || 0; if (!v || src.cur === 'TIX') return v;
+  const to = S.meta.currency || src.cur; if (to === src.cur) return v;
+  const r = FX[src.cur + to]; return r ? v * r : v;
+}
+function curNow(){ const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur; if (src === 'TIX') return 'TIX'; const to = S.meta.currency || src; return to === src || FX[src + to] ? to : src; }
+async function loadFx(){
+  const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur, to = S.meta.currency || src; if (src === 'TIX' || to === src || FX[src + to]) return;
+  try { const r = await fetch('https://api.frankfurter.app/latest?from=' + src + '&to=' + to); const j = await r.json(); if (j.rates && j.rates[to]) { FX[src + to] = j.rates[to]; S.meta.fx = FX; put(S.meta); render(); } }
+  catch(e) { if (S.meta.fx && S.meta.fx[src + to]) FX[src + to] = S.meta.fx[src + to]; }
+}
 async function enrich(force){
   if (sfBusy) return;
   const ids = new Set(), names = new Set();
-  const want = (name, id) => { const c = cardOf(name, id); const stale = !c || (force && Date.now() - c.ts > 6e5) || Date.now() - c.ts > DAY; if (!stale) return; if (id && /^[0-9a-f-]{36}$/i.test(id)) ids.add(id); else names.add(name); };
+  const want = (name, id) => { const c = cardOf(name, id); const stale = !c || c.v !== 2 || (force && Date.now() - c.ts > 6e5) || Date.now() - c.ts > DAY; if (!stale) return; if (id && /^[0-9a-f-]{36}$/i.test(id)) ids.add(id); else names.add(name); };
   for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) { const pr = (l.prints || {})[n]; if (pr && pr.length) pr.forEach(x => want(n, x.id)); else want(n); }
-  for (const d of Object.values(S.decks)) for (const n of Object.keys(d.cards)) want(n);
+  for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) want(n);
+  for (const n of Object.keys(S.want.cards || {})) want(n);
   const idents = [...[...ids].map(id => ({id})), ...[...names].map(name => ({name}))];
   if (!idents.length) return;
   let done = 0, failed = 0; sfFail = false; sfErr = '';
@@ -95,17 +111,18 @@ async function enrich(force){
     done += chunk.length;
     if (i % 750 === 0) render();
   }
-  sfFail = failed > 0; sfBusy = ''; render();
+  sfFail = failed > 0; sfBusy = ''; if (!failed) { S.meta.pricesAt = Date.now(); put(S.meta); } render();
   if (failed) toast('Card data missing for ' + failed + ' cards. Tap Refresh prices to retry.');
 }
 function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : 'On this phone'); }
 const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
-const usd = v => '$' + (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+const CURSYM = {USD:'$', CAD:'CA$', EUR:'€', GBP:'£', AUD:'A$', JPY:'¥', TIX:''};
+const usd = v => { const cur = curNow(); const n = (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}); return cur === 'TIX' ? n + ' tix' : (CURSYM[cur] || cur + ' ') + n; };
 function locValue(l){
   let t = 0;
   for (const [n, q] of Object.entries(l.cards)) {
     const pr = (l.prints || {})[n] || []; let left = q;
-    for (const x of pr) { t += marketOf(cardOf(n, x.id), x.f) * x.q; left -= x.q; }
+    for (const x of pr) { if (!x.px) t += marketOf(cardOf(n, x.id), x.f) * x.q; left -= x.q; }
     if (left > 0) t += marketOf(cardOf(n)) * left;
   }
   return t;
@@ -114,18 +131,19 @@ function mana(m){ return String(m || '').replace(/\{([^}]+)\}/g, (_, x) => '<i c
 
 /* ---------- decklist parsing (Moxfield / Arena / MTGO text) ---------- */
 function parseList(text){
-  const out = {}; let commander = null, section = 'main';
+  const out = {}, side = {}, maybe = {}; let commander = null, section = 'main';
   for (let raw of String(text).split(/\r?\n/)) {
     const line = raw.trim(); if (!line || line.startsWith('//') || line.startsWith('#')) continue;
     const m = line.match(/^(\d+)\s*x?\s+(.+)$/i);
-    if (!m) { const h = line.replace(/:$/, '').toLowerCase(); section = /commander/.test(h) ? 'cmd' : /side|maybe|consider/.test(h) ? 'skip' : 'main'; continue; }
+    if (!m) { const h = line.replace(/:$/, '').toLowerCase(); section = /commander/.test(h) ? 'cmd' : /side/.test(h) ? 'side' : /maybe|consider/.test(h) ? 'maybe' : /token/.test(h) ? 'skip' : 'main'; continue; }
     if (section === 'skip') continue;
     let name = m[2].replace(/\s+\*[A-Z]+\*\s*$/, '').replace(/\s+\([A-Za-z0-9]{2,6}\)(\s+[\w★-]+)?\s*$/, '').replace(/\s+#\S+$/, '').trim();
     if (!name) continue;
-    out[name] = (out[name] || 0) + (+m[1]);
+    const tgt = section === 'side' ? side : section === 'maybe' ? maybe : out;
+    tgt[name] = (tgt[name] || 0) + (+m[1]);
     if (section === 'cmd' && !commander) commander = name;
   }
-  return {cards: out, commander};
+  return {cards: out, side, maybe, commander};
 }
 
 /* ---------- the core: plan a deck's pulls ---------- */
@@ -220,7 +238,7 @@ function vDecks(){
     const p = plan(d);
     h += '<a class="tap" href="#deck-' + esc(d.id) + '"><div class="row"><div class="grow"><div class="deckname">' + esc(d.name) + '</div><div class="small mut">' + esc(d.commander || 'No commander set') + ' · ' + p.inBox + ' of ' + p.total + ' in its deckbox</div></div></div><div style="margin-top:8px">' + statusPill(p) + '</div>' + meter(p) + '</a>';
   }
-  h += '<div class="btnrow"><button class="btn pri" data-act="import">Import a deck</button></div>';
+  h += '<div class="btnrow"><button class="btn pri" data-act="import">Import a deck</button><button class="btn" data-act="newdeck">New empty deck</button><a class="btn" href="#want">Wishlist (' + sum(S.want.cards) + ')</a></div>';
   if (!decks.length) h = '<div class="note">You have boxes but no decks yet. Paste a Moxfield list to add one.</div>' + h;
   return h;
 }
@@ -298,7 +316,7 @@ function vBoxes(){
   const locs = Object.values(S.locs);
   if (!locs.length && !Object.keys(S.decks).length) return emptyState();
   const total = locs.reduce((a, l) => a + sum(l.cards), 0), val = locs.reduce((a, l) => a + locValue(l), 0);
-  let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value (Scryfall, USD)</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh prices</button></div></div>';
+  let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value · ' + esc((SOURCES[S.meta.source] || SOURCES.tcgplayer).label.split(' (')[0]) + '</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh</button><a class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" href="#settings" aria-label="Settings">Settings</a></div>' + (S.meta.pricesAt ? '<div class="small mut" style="margin-top:6px">Prices updated ' + new Date(S.meta.pricesAt).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + '</div>' : '') + '</div>';
   for (const t of ['box', 'binder', 'deckbox']) {
     const ls = locs.filter(l => l.type === t).sort((a, b) => a.name.localeCompare(b.name)); if (!ls.length) continue;
     h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + TYPE_NAME[t] + (t === 'deckbox' ? 'es' : 's') + ' (' + ls.length + ')</div>' + (t === 'binder' ? '<button class="btn" style="min-height:36px;padding:0 12px" data-act="allbox">Make all storage boxes</button>' : t === 'box' && ls.length > 1 ? '<button class="btn" style="min-height:36px;padding:0 12px" data-act="allbinder">Make all binders</button>' : '') + '</div>';
@@ -362,11 +380,12 @@ function render(){
   const r = (location.hash || '#decks').slice(1);
   if (r !== route) { if (!r.startsWith('pull-')) picks = {}; route = r; window.scrollTo(0, 0); }
   const [k, ...rest] = r.split('-'); const id = rest.join('-');
-  if (k !== 'scan') stopScan();
-  const v = {decks:vDecks, boxes:vBoxes, find:vFind, labels:vLabels, scan:vScan, deck:()=>vDeck(id), pull:()=>vPull(id), loc:()=>vLoc(id)}[k] || vDecks;
-  const keep = document.activeElement && document.activeElement.id === 'findq' ? $('#findq').value : null;
+  if (k !== 'scan') { stopScan(); if (window.stopCardScan) stopCardScan(); }
+  if (r.startsWith('share=')) { $('#view').innerHTML = vShare(r.slice(6)); return; }
+  const v = ROUTES[k] ? () => ROUTES[k](id) : ({decks:vDecks, boxes:vBoxes, find:vFind, labels:vLabels, scan:vScan, deck:()=>vDeck(id), pull:()=>vPull(id), loc:()=>vLoc(id)}[k] || vDecks);
+  const ae = document.activeElement, keepId = ae && ae.id && ae.matches('#view input[type=search], #view input[type=text]') ? ae.id : null, keepVal = keepId ? ae.value : '', keepPos = keepId ? ae.selectionStart : 0;
   $('#view').innerHTML = v();
-  const tab = {deck:'decks', pull:'decks', loc:'boxes', labels:'boxes'}[k] || k;
+  const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:'boxes', search:'find'}[k] || k;
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const c = $('#confirm');
   if (k === 'pull' && S.decks[id]) {
@@ -374,17 +393,17 @@ function render(){
     c.hidden = !total && !lastUndo;
     c.innerHTML = total ? confirmBtn(id) : (lastUndo ? '<button class="btn wide" data-act="undo">Undo last swap</button>' : '');
   } else c.hidden = true;
-  if (keep !== null) { const f = $('#findq'); f.value = keep; f.focus(); $('#findres').innerHTML = findRows(keep); }
+  if (keepId) { const f = document.getElementById(keepId); if (f) { f.value = keepVal; f.focus(); try { f.setSelectionRange(keepPos, keepPos); } catch(x) {} } }
 }
 
 /* ---------- sheets ---------- */
-function sheet(html){ $('#sheet').innerHTML = '<div class="sheet" data-act="close"><div role="dialog" aria-modal="true">' + html + '</div></div>'; const f = $('#sheet input, #sheet textarea, #sheet select'); if (f) f.focus(); }
+function sheet(html){ $('#sheet').innerHTML = '<div class="sheet" data-act="close"><div role="dialog" aria-modal="true">' + html + '</div></div>'; if (!$('#sheet .cardview')) { const f = $('#sheet input:not([type=checkbox]), #sheet textarea'); if (f) f.focus(); } }
 function close(){ $('#sheet').innerHTML = ''; }
 const locOptions = (sel, filter) => Object.values(S.locs).filter(filter || (() => true)).sort((a, b) => a.name.localeCompare(b.name)).map(l => '<option value="' + esc(l.id) + '"' + (l.id === sel ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('');
 
 function sImport(deck){
   const boxes = locOptions(deck ? deck.home : '', l => l.type === 'deckbox' && (!deckOfBox(l.id) || (deck && deckOfBox(l.id).id === deck.id)));
-  const text = deck ? Object.entries(deck.cards).map(([n, q]) => q + ' ' + n).join('\n') : '';
+  const text = deck ? deckText(deck) : '';
   sheet('<h2>' + (deck ? 'Update ' + esc(deck.name) : 'Import a deck') + '</h2><p class="small mut" style="margin:0">Paste a Moxfield export (Export → Text) or any “1 Card Name” list. A “Commander” heading marks the commander.</p>' +
     '<form id="fimport"><label class="f" for="dname">Deck name</label><input type="text" id="dname" required value="' + esc(deck ? deck.name : '') + '" placeholder="e.g. Atraxa Counters">' +
     '<label class="f" for="dlist">Decklist</label><textarea id="dlist" required placeholder="Commander&#10;1 Atraxa, Praetors\' Voice&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Arcane Signet">' + esc(text) + '</textarea><div id="dprev" class="small mut"></div>' +
@@ -398,7 +417,7 @@ function sImport(deck){
     if (!sum(p.cards)) { $('#dprev').textContent = 'No cards found. Each line should start with a number.'; return; }
     let home = $('#dbox').value;
     if (home === '__new') { const l = {kind:'loc', id:uid('l'), type:'deckbox', name:'Deckbox · ' + name, cards:{}}; await put(l); home = l.id; }
-    const d = deck ? {...deck, name, cards:p.cards, commander:p.commander || deck.commander, home} : {kind:'deck', id:uid('d'), name, cards:p.cards, commander:p.commander, home, made:Date.now()};
+    const d = deck ? {...deck, name, cards:p.cards, side:p.side, maybe:p.maybe, commander:p.commander || deck.commander, home} : {kind:'deck', id:uid('d'), name, cards:p.cards, side:p.side, maybe:p.maybe, commander:p.commander, format:'commander', home, made:Date.now()};
     await put(d); close(); location.hash = 'deck-' + d.id; render(); enrich();
   });
 }
@@ -436,22 +455,6 @@ function sMove(id, name){
   const upd = d => { n = Math.max(1, Math.min(max, n + d)); $('#mn').textContent = n; };
   $('#mminus').onclick = () => upd(-1); $('#mplus').onclick = () => upd(1);
   $('#fmove').addEventListener('submit', async e => { e.preventDefault(); const to = $('#mto').value; if (!to) return; await applyMoves([{name, qty:n, from:id, to}]); close(); render(); toast('Moved ' + n + '× to ' + S.locs[to].name); });
-}
-function sCard(id, name){
-  const l = id ? S.locs[id] : null, pr = l ? (l.prints || {})[name] || [] : [];
-  const c = cardOf(name, pr[0] && pr[0].id);
-  const other = whereIs(name, id), decks = Object.values(S.decks).filter(d => d.cards[name]);
-  const sfLink = x => { const k = cardOf(name, x && x.id); return k && k.uri ? k.uri : 'https://scryfall.com/search?q=' + encodeURIComponent('!"' + name + '"'); };
-  let h = '<div class="cardview">' + (c && c.normal ? '<img alt="' + esc(name) + '" src="' + esc(c.normal) + '">' : '<div class="ph big"></div>') + '</div>';
-  h += '<h2 style="margin-top:12px">' + esc(name) + ' <span class="mana">' + mana(c && c.mana) + '</span></h2><div class="small mut">' + esc(c ? c.type : 'Card details load when you\'re online') + '</div>';
-  if (l) h += '<p class="small" style="margin:8px 0 0"><b>' + l.cards[name] + '×</b> in ' + esc(l.name) + '</p>';
-  if (pr.length) h += '<div class="card" style="margin-top:10px"><ul class="list">' + pr.map(x => { const k = cardOf(name, x.id), m = marketOf(k, x.f);
-    return '<li style="display:block"><div class="row"><span class="qty">' + x.q + '×</span><b class="grow">' + esc(x.sn || (k && k.set_name) || (x.s || '').toUpperCase()) + '</b>' + (m ? '<span class="qty">' + usd(m) + '</span>' : '') + '</div><div class="small mut" style="margin-left:2.6em">' + esc([x.s && x.s.toUpperCase() + (x.n ? ' #' + x.n : ''), x.f ? 'Foil' : 'Non-foil', x.r, x.c, x.l].filter(Boolean).join(' · ')) + (x.p ? ' · paid ' + esc(money(x.p, x.cu)) : '') + '</div><div class="small" style="margin:4px 0 0 2.6em"><a href="' + esc(sfLink(x)) + '" target="_blank" rel="noopener">Scryfall page</a></div></li>'; }).join('') + '</ul></div>';
-  else if (c) h += '<div class="small mut" style="margin-top:8px">Market about ' + usd(marketOf(c)) + ' · <a href="' + esc(c.uri) + '" target="_blank" rel="noopener">Scryfall page</a></div>';
-  if (other.length) h += '<div class="small mut" style="margin-top:8px">' + (l ? 'Also in ' : 'In ') + esc(other.map(o => o.qty + '× ' + o.loc.name).join(', ')) + '</div>';
-  if (decks.length) h += '<div class="small mut">Used in ' + esc(decks.map(d => d.name).join(', ')) + '</div>';
-  h += '<div class="btnrow"><button class="btn" data-act="close">Close</button>' + (l ? '<button class="btn pri" data-act="move" data-id="' + esc(id) + '" data-name="' + esc(name) + '">Move</button>' : '') + '</div>';
-  sheet(h);
 }
 function sRename(id){
   const l = S.locs[id], dk = deckOfBox(id), n = sum(l.cards);
@@ -594,11 +597,11 @@ function download(name, text, type){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-function backup(){ download('deckpull-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({app:'deckpull', version:1, saved:new Date().toISOString(), docs:[...Object.values(S.locs), ...Object.values(S.decks)]}), 'application/json'); }
+function backup(){ download('deckpull-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({app:'deckpull', version:1, saved:new Date().toISOString(), docs:[...Object.values(S.locs), ...Object.values(S.decks), S.meta, S.want]}), 'application/json'); }
 async function restore(file){
   try {
     const j = JSON.parse(await file.text()); if (j.app !== 'deckpull' || !Array.isArray(j.docs)) throw 0;
-    sConfirm('Restore this backup?', 'It replaces everything on this phone with ' + j.docs.length + ' boxes and decks from ' + String(j.saved || '').slice(0, 10) + '.', 'Restore', async () => { await IDB.clear('docs'); S = {locs:{}, decks:{}}; for (const d of j.docs) await put(d); location.hash = 'boxes'; enrich(); });
+    sConfirm('Restore this backup?', 'It replaces everything on this phone with ' + j.docs.length + ' boxes and decks from ' + String(j.saved || '').slice(0, 10) + '.', 'Restore', async () => { await IDB.clear('docs'); absorb([]); for (const d of j.docs) await put(d); location.hash = 'boxes'; enrich(); });
   } catch(e) { toast('That isn\'t a DeckPull backup file'); }
 }
 
@@ -669,6 +672,7 @@ document.addEventListener('click', async e => {
       picks = {}; render(); toast('Done. ' + moves.reduce((s, m) => s + m.qty, 0) + ' cards moved, boxes updated');
       break;
     }
+    default: if (ACTIONS[a.dataset.act]) await ACTIONS[a.dataset.act](id, a, e); break;
     case 'tickall': { const d = S.decks[id], p = plan(d); p.pulls.forEach((x, i) => picks['p' + i + x.name] = true); p.back.forEach((x, i) => picks['b' + i + x.name] = true); render(); break; }
     case 'undo': if (lastUndo) { await applyMoves(lastUndo); lastUndo = null; render(); toast('Swap undone'); } break;
   }
@@ -684,11 +688,3 @@ document.addEventListener('input', e => {
   if (e.target.id === 'locq') { const l = S.locs[route.slice(4)]; if (l) $('#loclist').innerHTML = locRows(l, e.target.value); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-window.addEventListener('hashchange', render);
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const hadSW = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').then(reg => { document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !$('#sheet').innerHTML && !location.hash.startsWith('#pull-')) location.reload(); });
-}
-boot();
-}
