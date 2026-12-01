@@ -152,3 +152,32 @@ body.gate nav.tabs,body.gate #hdr{display:none}
 .auth{max-width:420px;margin:0 auto;padding:48px 0 24px}
 .authlogo{font:800 40px/1 "Inter Tight",sans-serif;letter-spacing:-.03em;color:var(--felt);margin-bottom:8px}
 .check{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px}.check input{width:22px;height:22px;flex:none;accent-color:var(--felt);margin-top:2px}
+/* ---------- computer: side navigation, wider page, grids ---------- */
+@media (min-width:1000px){
+  body:not(.gate){padding-left:232px}
+  body:not(.gate) nav.tabs{top:0;bottom:0;right:auto;width:232px;border-top:0;border-right:1px solid var(--line);padding:0}
+  nav.tabs::before{content:"DeckPull";display:block;font:800 26px/1 "Inter Tight",sans-serif;letter-spacing:-.03em;color:var(--felt);padding:22px 22px 18px}
+  nav.tabs div{display:flex;flex-direction:column;max-width:none;gap:2px;padding:0 10px}
+  nav.tabs a{flex-direction:row;justify-content:flex-start;gap:12px;padding:0 14px;min-height:46px;font-size:15px;border-radius:10px}
+  nav.tabs a.on{background:var(--bg)}
+  .app{max-width:1180px;padding:0 0 40px}
+  header{border-radius:0 0 16px 16px}
+  main#view{padding-left:28px;padding-right:28px}
+  #view{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-items:start}
+  #view>*{grid-column:1/-1}
+  #view>.tap{grid-column:auto}
+  #view .card .list{columns:2;column-gap:28px}
+  #view .card .list li{break-inside:avoid}
+  #view .card .list li:first-child,#view .card .list li{border-top:0;border-bottom:1px solid var(--line)}
+  #findres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}
+  .sheet{align-items:center}
+  .sheet>div{max-width:640px;border-radius:18px;max-height:88vh}
+  .confirm .btn{max-width:640px}
+  .toast{bottom:40px}
+body:not(.gate) .confirm{padding-left:232px}
+}
+@media (min-width:1400px){
+  #view>.tap{grid-column:auto}
+  #view{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #view .card .list{columns:3}
+}

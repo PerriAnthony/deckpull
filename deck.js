@@ -47,7 +47,7 @@ function deckIssues(d){
 }
 
 function deckTabs(d, t){
-  return '<div class="seg">' + [['build', 'Build'], ['list', 'List'], ['stats', 'Stats'], ['test', 'Test hand']].map(([k, l]) => '<button class="' + (t === k ? 'on' : '') + '" data-act="dtab" data-id="' + esc(d.id) + '" data-tab="' + k + '">' + l + '</button>').join('') + '</div>';
+  return '<div class="seg">' + [['build', 'Build'], ['list', 'List'], ...(d.commander ? [['ideas', 'Ideas']] : []), ['stats', 'Stats'], ['test', 'Test']].map(([k, l]) => '<button class="' + (t === k ? 'on' : '') + '" data-act="dtab" data-id="' + esc(d.id) + '" data-tab="' + k + '">' + l + '</button>').join('') + '</div>';
 }
 ROUTES.deck = id => {
   const d = S.decks[id]; if (!d) return notFound();
@@ -55,10 +55,12 @@ ROUTES.deck = id => {
   if (t === 'build') {
     const h = vDeck(id); const p = plan(d);
     const extra = (p.missing.length ? '<div class="btnrow"><button class="btn" data-act="wantmissing" data-id="' + esc(id) + '">Add missing cards to wishlist</button></div>' : '');
-    return deckTabs(d, t) + h.replace(/<details class="card" style="margin-top:14px"><summary>Full list[\s\S]*?<\/details>/, '') + extra;
+    const mox = '<div class="card" style="margin-top:14px"><b>Moxfield</b>' + (d.moxfield ? '<div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(d.moxfield) + '">Open on Moxfield</a><button class="btn" data-act="moxpush" data-id="' + esc(id) + '">Copy list for Moxfield</button></div>' : '<p class="small mut" style="margin:4px 0 0">Paste your Moxfield deck link to keep the two together.</p>') +
+      '<input type="text" id="moxurl" data-id="' + esc(id) + '" value="' + esc(d.moxfield || '') + '" placeholder="https://moxfield.com/decks/…" autocomplete="off" style="margin-top:8px"></div>';
+    return deckTabs(d, t) + h.replace(/<details class="card" style="margin-top:14px"><summary>Full list[\s\S]*?<\/details>/, '') + extra + mox;
   }
   header(d.name, 'decks');
-  return deckTabs(d, t) + (t === 'list' ? deckList(d) : t === 'stats' ? deckStats(d) : deckTest(d));
+  return deckTabs(d, t) + (t === 'list' ? deckList(d) : t === 'ideas' ? deckIdeas(d) : t === 'stats' ? deckStats(d) : deckTest(d));
 };
 
 function sectionList(d, key){
@@ -155,7 +157,7 @@ ACTIONS.dexport = id => {
   sheet('<h2>Export ' + esc(d.name) + '</h2><p class="small mut" style="margin:0">Moxfield, Archidekt and most sites import this text.</p><textarea id="exptext" readonly>' + esc(deckText(d)) + '</textarea>' +
     '<div class="btnrow"><button class="btn pri" data-act="copy" data-src="exptext">Copy text</button><button class="btn" data-act="copyval" data-val="' + esc(deckText(d, true)) + '">Copy for MTG Arena</button></div>' +
     '<div class="btnrow"><button class="btn" data-act="copyval" data-val="' + esc(link) + '">Copy share link</button><button class="btn" data-act="dltxt" data-id="' + esc(id) + '">Save .txt</button></div>' +
-    '<div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="https://moxfield.com/decks/personal">Open Moxfield</a><button class="btn" data-act="close">Done</button></div><p class="small mut">To publish on Moxfield: copy the text, then in Moxfield choose Create deck → Import and paste it.</p>');
+    '<div class="btnrow"><button class="btn" data-act="moxpush" data-id="' + esc(id) + '">Copy and open Moxfield</button><button class="btn" data-act="close">Done</button></div><p class="small mut">To publish on Moxfield: copy the text, then in Moxfield choose Create deck → Import and paste it.</p>');
 };
 ACTIONS.dltxt = id => download(S.decks[id].name.replace(/[^\w -]/g, '') + '.txt', deckText(S.decks[id]), 'text/plain');
 async function copyText(t){ try { await navigator.clipboard.writeText(t); toast('Copied'); } catch(e) { toast('Copy blocked. Select the text and copy it yourself.'); } }
@@ -208,3 +210,54 @@ document.addEventListener('input', e => {
   fixT = setTimeout(async () => { try { const r = await sf('/cards/autocomplete?q=' + encodeURIComponent(q)); box.innerHTML = (r.data || []).slice(0, 8).map(n => '<button type="button" data-act="fixname" data-from="' + esc(from) + '" data-name="' + esc(n) + '">' + esc(n) + '</button>').join('') || '<div class="small mut">No match</div>'; } catch(x) { box.innerHTML = '<div class="small mut">Can\'t reach Scryfall</div>'; } }, 200);
 });
 ACTIONS.fixname = async (id, a) => { await renameCard(a.dataset.from, a.dataset.name); close(); toast('Renamed to ' + a.dataset.name); enrich(); render(); };
+
+/* ---------- Moxfield: no public API for writing decks, so copy the list in its import format and open the deck there ---------- */
+ACTIONS.moxpush = async id => {
+  const d = S.decks[id]; await copyText(deckText(d));
+  window.open(d.moxfield ? d.moxfield.replace(/\/?$/, '') : 'https://moxfield.com/decks/personal', '_blank', 'noopener');
+  toast(d.moxfield ? 'List copied. In Moxfield choose Edit → Bulk edit and paste.' : 'List copied. In Moxfield choose Create deck → Import and paste.');
+};
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'moxurl') return;
+  const d = S.decks[e.target.dataset.id], v = e.target.value.trim();
+  if (v && !/^https:\/\/(www\.)?moxfield\.com\/decks\/[\w-]+/.test(v)) { toast('That isn\'t a Moxfield deck link'); return; }
+  d.moxfield = v || undefined; await put(d); render(); toast(v ? 'Moxfield link saved' : 'Moxfield link removed');
+});
+
+/* ---------- EDHREC ideas: cards commonly played with this commander, owned ones first ---------- */
+const EDH = {};
+function edhSlug(n){ return n.toLowerCase().split(' // ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 -]/g, '').trim().replace(/\s+/g, '-'); }
+async function loadEdh(d){
+  const slug = edhSlug(d.commander); if (EDH[slug] && EDH[slug].state !== 'error') return;
+  EDH[slug] = {state:'loading'};
+  try {
+    const r = await fetch('https://json.edhrec.com/pages/commanders/' + slug + '.json'); if (!r.ok) throw new Error(r.status === 404 ? 'EDHREC has no page for this commander' : 'EDHREC ' + r.status);
+    const j = await r.json(), lists = ((j.container || {}).json_dict || {}).cardlists || [];
+    EDH[slug] = {state:'ok', decks:j.num_decks_avg || j.potential_decks || 0, lists:lists.map(l => ({h:l.header, cards:(l.cardviews || []).map(c => ({n:c.name, syn:c.synergy, inc:c.inclusion, pot:c.potential_decks}))}))};
+  } catch(e) { EDH[slug] = {state:'error', err:e instanceof TypeError ? 'Couldn\'t reach EDHREC from this browser' : e.message}; }
+  if (route === 'deck-' + d.id) render();
+}
+let ideasOwned = true;
+function deckIdeas(d){
+  const slug = edhSlug(d.commander), e = EDH[slug];
+  if (!e) { setTimeout(() => loadEdh(d), 0); return '<p class="mut">Loading EDHREC suggestions for ' + esc(d.commander) + '…</p>'; }
+  if (e.state === 'loading') return '<p class="mut">Loading EDHREC suggestions for ' + esc(d.commander) + '…</p>';
+  if (e.state === 'error') return '<div class="note">' + esc(e.err) + '.</div><div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(edhrecUrl(d.commander)) + '">Open EDHREC</a><button class="btn" data-act="edhretry" data-id="' + esc(d.id) + '">Try again</button></div>';
+  const inDeck = n => d.cards[n] || (d.side || {})[n] || (d.maybe || {})[n];
+  const ownedAt = n => Object.values(S.locs).filter(l => l.cards[n] && l.id !== d.home).map(l => l.name);
+  let h = '<p class="small mut" style="margin:0 0 10px">From EDHREC. Cards already in this deck are hidden.</p><div class="checks"><label><input type="checkbox" id="ideasown"' + (ideasOwned ? ' checked' : '') + '> Only cards I own</label></div>';
+  let shown = 0;
+  for (const l of e.lists) {
+    const rows = l.cards.filter(c => !inDeck(c.n)).map(c => ({...c, at:ownedAt(c.n)})).filter(c => !ideasOwned || c.at.length);
+    if (!rows.length) continue; shown += rows.length;
+    h += '<div class="sec">' + esc(l.h) + ' (' + rows.length + ')</div><div class="card"><ul class="list">' + rows.slice(0, 40).map(c => {
+      const k = cardOf(c.n), pct = c.pot ? Math.round(c.inc / c.pot * 100) : 0;
+      return '<li>' + thumb(k, 30) + '<span class="grow"><button class="tapname" data-act="card" data-name="' + esc(c.n) + '">' + esc(c.n) + '</button><span class="small mut" style="display:block">' + esc([pct ? pct + '% of decks' : '', c.syn ? (c.syn > 0 ? '+' : '') + Math.round(c.syn * 100) + '% synergy' : '', c.at.length ? 'you have it: ' + c.at.join(', ') : ''].filter(Boolean).join(' · ')) + '</span></span><button class="btn" style="min-height:34px;padding:0 10px" data-act="ideaadd" data-id="' + esc(d.id) + '" data-name="' + esc(c.n) + '" data-sec="maybe">Maybe</button><button class="btn pri" style="min-height:34px;padding:0 10px" data-act="ideaadd" data-id="' + esc(d.id) + '" data-name="' + esc(c.n) + '" data-sec="cards">Add</button></li>';
+    }).join('') + '</ul></div>';
+  }
+  if (!shown) h += '<div class="note">' + (ideasOwned ? 'None of EDHREC\'s suggestions are in your boxes. Untick "Only cards I own" to see them all.' : 'Nothing new to suggest.') + '</div>';
+  return h + '<div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(edhrecUrl(d.commander)) + '">Open EDHREC</a></div>';
+}
+document.addEventListener('change', e => { if (e.target.id === 'ideasown') { ideasOwned = e.target.checked; render(); } });
+ACTIONS.ideaadd = async (id, a) => { await deckQty(id, a.dataset.name, a.dataset.sec, 1); toast(a.dataset.name + ' added to ' + SECTIONS[a.dataset.sec]); enrich(); render(); };
+ACTIONS.edhretry = id => { const d = S.decks[id]; delete EDH[edhSlug(d.commander)]; render(); };

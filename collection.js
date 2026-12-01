@@ -128,12 +128,12 @@ ROUTES.settings = () => {
   const src = S.meta.source || 'tcgplayer', cur = S.meta.currency || (SOURCES[src].cur);
   return '<div class="card"><label class="f" for="setsrc" style="margin-top:0">Price source</label><select id="setsrc">' + Object.entries(SOURCES).map(([k, v]) => '<option value="' + k + '"' + (k === src ? ' selected' : '') + '>' + v.label + '</option>').join('') + '</select>' +
     '<label class="f" for="setcur">Show prices in</label><select id="setcur"' + (src === 'cardhoarder' ? ' disabled' : '') + '>' + ['USD', 'CAD', 'EUR', 'GBP', 'AUD'].map(c => '<option' + (c === cur ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>' +
-    '<p class="small mut">Prices come from Scryfall, which carries TCGplayer (USD), Cardmarket (EUR) and Cardhoarder (MTGO) once a day. Other currencies use the European Central Bank rate. Card Kingdom and Star City Games prices aren\'t available from a free source yet.</p>' +
+    '<p class="small mut">Prices come from Scryfall, which carries TCGplayer (USD), Cardmarket (EUR) and Cardhoarder (MTGO) once a day. Other currencies use the European Central Bank rate. Card Kingdom prices update once a day (' + (CK && CK.date ? 'last ' + CK.date : 'loads when you pick it') + '); cards it doesn\'t list fall back to TCGplayer. Star City Games prices aren\'t available from a free source.</p>' +
     (S.meta.pricesAt ? '<p class="small">Last updated ' + new Date(S.meta.pricesAt).toLocaleString() + '</p>' : '') + '<button class="btn" data-act="prices">Refresh prices now</button></div>' +
     syncCard() + '<div class="card"><b>Backup</b><p class="small mut">' + (Sync.on() ? 'Your collection syncs to your account. A backup file is still a good idea now and then.' : 'Your collection is saved on this device only. Save a backup now and then.') + '</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>' +
     '<div class="card"><b>Labels</b><p class="small mut">QR labels for every box and deckbox.</p><a class="btn" href="#labels">QR labels</a></div>';
 };
 document.addEventListener('change', async e => {
-  if (e.target.id === 'setsrc') { S.meta.source = e.target.value; if (e.target.value !== 'cardhoarder' && !S.meta.currency) S.meta.currency = SOURCES[e.target.value].cur; await put(S.meta); await loadFx(); render(); }
+  if (e.target.id === 'setsrc') { S.meta.source = e.target.value; if (e.target.value !== 'cardhoarder' && !S.meta.currency) S.meta.currency = SOURCES[e.target.value].cur; await put(S.meta); await loadFx(); render(); loadCK(); }
   if (e.target.id === 'setcur') { S.meta.currency = e.target.value; await put(S.meta); await loadFx(); render(); }
 });

@@ -77,11 +77,27 @@ function cacheCards(list){
   return IDB.putMany('cards', rows).catch(() => {});
 }
 function cardOf(name, id){ return (id && CARD.get('id:' + id)) || CARD.get('n:' + String(name).toLowerCase()) || CARD.get('n:' + String(name).split(' // ')[0].toLowerCase()) || null; }
-const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}, cardmarket:{label:'Cardmarket (via Scryfall)', cur:'EUR', get:(p, f) => f ? (p.eur_foil || p.eur) : (p.eur || p.eur_foil)}, cardhoarder:{label:'Cardhoarder (MTGO tix)', cur:'TIX', get:p => p.tix}};
+const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}, cardmarket:{label:'Cardmarket (via Scryfall)', cur:'EUR', get:(p, f) => f ? (p.eur_foil || p.eur) : (p.eur || p.eur_foil)}, cardhoarder:{label:'Cardhoarder (MTGO tix)', cur:'TIX', get:p => p.tix},
+  cardkingdom:{label:'Card Kingdom (retail, daily)', cur:'USD', ck:true, get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}};
+/* Card Kingdom prices: a daily file built by .github/workflows/prices.yml, keyed by Scryfall id; TCGplayer fills any gaps. */
+const CK_URL = 'https://raw.githubusercontent.com/PerriAnthony/deckpull/prices/ck.json';
+let CK = null, ckBusy = false;
+async function loadCK(force){
+  if (ckBusy || S.meta.source !== 'cardkingdom') return;
+  ckBusy = true;
+  try {
+    if (!CK) { const rows = await IDB.all('cards').catch(() => []); const r = rows.find(x => x.k === 'ck'); if (r) CK = r.v; }
+    if (force || !CK || Date.now() - (CK.at || 0) > DAY) {
+      const r = await fetch(CK_URL, {cache:'no-store'}); if (!r.ok) throw new Error('Card Kingdom prices ' + r.status);
+      const j = await r.json(); CK = {date:j.date, at:Date.now(), p:j.p}; await IDB.putMany('cards', [{k:'ck', v:CK}]).catch(() => {});
+    }
+  } catch(e) { if (!CK) toast('Couldn\'t load Card Kingdom prices, showing TCGplayer for now'); }
+  ckBusy = false; render();
+}
 let FX = {};
 function marketOf(c, foil){
   if (!c) return 0; const src = SOURCES[S.meta.source] || SOURCES.tcgplayer;
-  const v = parseFloat(src.get(c.prices || {}, foil)) || 0; if (!v || src.cur === 'TIX') return v;
+  const ck = src.ck && CK && CK.p[c.id], v = (ck && (foil ? ck[1] || ck[0] : ck[0] || ck[1])) || parseFloat(src.get(c.prices || {}, foil)) || 0; if (!v || src.cur === 'TIX') return v;
   const to = S.meta.currency || src.cur; if (to === src.cur) return v;
   const r = FX[src.cur + to]; return r ? v * r : v;
 }
@@ -763,7 +779,7 @@ document.addEventListener('click', async e => {
     case 'move': sMove(id, a.dataset.name); break;
     case 'card': sCard(id, a.dataset.name); break;
     case 'cardinfo': sCard(null, a.dataset.name); break;
-    case 'prices': toast('Refreshing prices from Scryfall'); enrich(true); break;
+    case 'prices': toast('Refreshing prices from Scryfall'); enrich(true); loadCK(true); break;
     case 'backup': backup(); break;
     case 'rename': sRename(id); break;
     case 'deldeck': sDeleteDeck(id); break;
