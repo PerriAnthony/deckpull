@@ -114,7 +114,38 @@ async function enrich(force){
     if (i % 750 === 0) render();
   }
   sfFail = failed > 0; sfBusy = ''; if (!failed) { S.meta.pricesAt = Date.now(); put(S.meta, true); } render();
+  if (!failed) resolveNames();
   if (failed) toast('Card data missing for ' + failed + ' cards. Tap Refresh prices to retry.');
+}
+/* Names Scryfall's exact lookup missed (flip cards written "Front / Back", alternate names such as Summoner's Rift for
+   Command Tower, typos): look each up by its set and number when the list gave one, otherwise by fuzzy name,
+   then rename the card everywhere to its real name so pulls match the collection. */
+const unresolved = new Set();
+async function resolveNames(){
+  const hints = {};
+  for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) if (!cardOf(n)) hints[n] = hints[n] || (d.prints || {})[n] || {};
+  for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) if (!cardOf(n, ((l.prints || {})[n] || [])[0] && l.prints[n][0].id)) hints[n] = hints[n] || ((l.prints || {})[n] || [])[0] || {};
+  for (const n of Object.keys(S.want.cards || {})) if (!cardOf(n)) hints[n] = hints[n] || {};
+  const todo = Object.entries(hints).filter(([n]) => !unresolved.has(n)).slice(0, 40); if (!todo.length) return;
+  let fixed = 0;
+  for (const [n, h] of todo) {
+    let c = null;
+    try { if (h.s && h.n) { const r = await sf('/cards/' + encodeURIComponent(h.s) + '/' + encodeURIComponent(h.n)); if (r && r.object === 'card') c = r; } } catch(e) {}
+    if (!c) try { const r = await sf('/cards/named?fuzzy=' + encodeURIComponent(n.replace(/ \/\/ .*/, ''))); if (r && r.object === 'card') c = r; } catch(e) {}
+    if (!c) { unresolved.add(n); continue; }
+    await cacheCards([c]);
+    if (c.name !== n) { await renameCard(n, c.name); fixed++; }
+  }
+  render(); if (fixed) toast(fixed + ' card name' + (fixed > 1 ? 's' : '') + ' matched to Scryfall');
+}
+// Rename a card in every deck, box and the wishlist (merging with copies already under the new name).
+async function renameCard(from, to){
+  if (!from || !to || from === to) return;
+  const mv = (o, keep) => { if (!o || !(from in o)) return false; if (keep) o[to] = o[from]; else o[to] = (o[to] || 0) + o[from]; delete o[from]; return true; };
+  for (const d of Object.values(S.decks)) { let ch = mv(d.cards) | mv(d.side) | mv(d.maybe); if (d.prints && from in d.prints) { d.prints[to] = d.prints[from]; delete d.prints[from]; ch = 1; } if (d.commander === from) { d.commander = to; ch = 1; } if (ch) await put(d); }
+  for (const l of Object.values(S.locs)) { let ch = mv(l.cards); if (l.prints && from in l.prints) { const arr = l.prints[from]; delete l.prints[from]; addPrints(l, to, arr); ch = 1; } if (ch) await put(l); }
+  if (mv(S.want.cards)) await put(S.want);
+  if (S.meta.tags && from in S.meta.tags) { S.meta.tags[to] = [...new Set([...(S.meta.tags[to] || []), ...S.meta.tags[from]])]; delete S.meta.tags[from]; await put(S.meta); }
 }
 function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : Sync.on() ? Sync.badge() : 'On this phone'); }
 const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
@@ -171,6 +202,7 @@ function parseList(text, fmt){
     const st = name.match(/\s\(([A-Za-z0-9]{2,6})\)(?:\s+([\w★-]+))?\s*$/) || name.match(/\s\[([A-Za-z0-9]{2,6})(?::([\w-]+))?\]\s*$/);
     if (st) { pr.s = st[1].toLowerCase(); if (st[2]) pr.n = st[2]; name = name.slice(0, st.index).trim(); }
     const b2 = name.match(/^\[([A-Za-z0-9]{2,6})\]\s+(.+)$/); if (b2) { pr.s = b2[1].toLowerCase(); name = b2[2]; }
+    if (name.includes('/')) name = name.replace(/\s*\/{1,2}\s*/, ' // ');
     if (!name) continue;
     seen = true;
     if (tail && !forced) { tail[name] = (tail[name] || 0) + (+m[1]); (tail.__p = tail.__p || {})[name] = pr; continue; }

@@ -70,7 +70,7 @@ function sectionList(d, key){
     g[t].sort((a, b) => ((cardOf(a) || {}).cmc || 0) - ((cardOf(b) || {}).cmc || 0) || a.localeCompare(b)).map(n => row(n, cards[n], key)).join('') + '</ul></div>').join('');
   function row(n, q, k){
     const c = cardOf(n), owned = Object.values(S.locs).reduce((a, l) => a + (l.cards[n] || 0), 0);
-    return '<li>' + thumb(c, 30) + '<span class="qty">' + q + '</span><button class="grow tapname" data-act="deckcard" data-id="' + esc(d.id) + '" data-name="' + esc(n) + '" data-sec="' + k + '">' + esc(n) + (owned ? '' : '<span class="small" style="display:block;color:var(--miss)">not owned</span>') + '</button><span class="mana">' + mana(c && c.mana) + '</span></li>';
+    return '<li>' + thumb(c, 30) + '<span class="qty">' + q + '</span><button class="grow tapname" data-act="deckcard" data-id="' + esc(d.id) + '" data-name="' + esc(n) + '" data-sec="' + k + '">' + esc(n) + (!c && unresolved.has(n) ? '<span class="small" style="display:block;color:var(--miss)">name not recognised · tap to fix</span>' : owned ? '' : '<span class="small" style="display:block;color:var(--miss)">not owned</span>') + '</button><span class="mana">' + mana(c && c.mana) + '</span></li>';
   }
 }
 function deckList(d){
@@ -129,6 +129,7 @@ function sDeckCard(id, name, sec){
   const q = k => (d[k] || {})[name] || 0;
   let h = '<div class="cardview">' + (c && c.normal ? '<img alt="' + esc(name) + '" src="' + esc(c.normal) + '">' : '<div class="ph big"></div>') + '</div><h2 style="margin-top:12px">' + esc(name) + ' <span class="mana">' + mana(c && c.mana) + '</span></h2><div class="small mut">' + esc(c ? c.type : '') + (c && marketOf(c) ? ' · ' + usd(marketOf(c)) : '') + '</div>';
   if (c && c.oracle) h += '<p class="small" style="white-space:pre-line">' + esc(c.oracle) + '</p>';
+  if (!c) h += '<div class="note" style="margin-top:8px">Scryfall doesn\'t know this name. Pick the real card and it\'s renamed everywhere.</div><input type="search" id="fixq" data-name="' + esc(name) + '" autocomplete="off" placeholder="Search for the real card name" value="' + esc(name.replace(/ \/\/ .*/, '')) + '"><div id="fixres" class="ac"></div>';
   h += '<div class="card" style="margin-top:10px">' + Object.entries(SECTIONS).map(([k, v]) => '<div class="row" style="padding:6px 0"><span class="grow">' + v + '</span><div class="step"><button type="button" data-act="dq" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-sec="' + k + '" data-d="-1" aria-label="Fewer">−</button><span>' + q(k) + '</span><button type="button" data-act="dq" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-sec="' + k + '" data-d="1" aria-label="More">+</button></div></div>').join('') + '</div>';
   const where = whereIs(name);
   h += '<div class="small mut">' + (where.length ? 'You own: ' + esc(where.map(o => o.qty + '× ' + o.loc.name).join(', ')) : 'You don\'t own this card.') + '</div>';
@@ -198,3 +199,12 @@ ACTIONS.newdeck = () => {
     await put(d); deckTab[d.id] = 'list'; close(); location.hash = 'deck-' + d.id;
   });
 };
+
+/* fix a card name Scryfall doesn't recognise */
+let fixT = 0;
+document.addEventListener('input', e => {
+  if (e.target.id !== 'fixq') return;
+  clearTimeout(fixT); const q = e.target.value.trim(), box = $('#fixres'), from = e.target.dataset.name; if (q.length < 2) { box.innerHTML = ''; return; }
+  fixT = setTimeout(async () => { try { const r = await sf('/cards/autocomplete?q=' + encodeURIComponent(q)); box.innerHTML = (r.data || []).slice(0, 8).map(n => '<button type="button" data-act="fixname" data-from="' + esc(from) + '" data-name="' + esc(n) + '">' + esc(n) + '</button>').join('') || '<div class="small mut">No match</div>'; } catch(x) { box.innerHTML = '<div class="small mut">Can\'t reach Scryfall</div>'; } }, 200);
+});
+ACTIONS.fixname = async (id, a) => { await renameCard(a.dataset.from, a.dataset.name); close(); toast('Renamed to ' + a.dataset.name); enrich(); render(); };
