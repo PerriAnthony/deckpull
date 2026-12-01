@@ -379,6 +379,8 @@ function notFound(){ header('Not found', 'decks'); return '<div class="note">Tha
 
 function render(){
   if (!ready) return;
+  const gate = Sync.ready() && !Sync.on(); document.body.classList.toggle('gate', gate);
+  if (gate) { stopScan(); if (window.stopCardScan) stopCardScan(); $('#view').innerHTML = vAuth(); return; }
   const r = (location.hash || '#decks').slice(1);
   if (r !== route) { if (!r.startsWith('pull-')) picks = {}; route = r; window.scrollTo(0, 0); }
   const [k, ...rest] = r.split('-'); const id = rest.join('-');

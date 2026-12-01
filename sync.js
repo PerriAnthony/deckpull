@@ -104,7 +104,7 @@ const Sync = (() => {
     for (const d of [...Object.values(S.locs), ...Object.values(S.decks)]) st.dirty[d.id] = ++seq;   // send what this device already has
     if (Object.keys(S.want.cards || {}).length) st.dirty.want = ++seq;
     st.dirty.meta = ++seq;
-    save(); render(); await run(); render();
+    save(); render(); start(); await run(); render();
   }
   async function signIn(email, password){ await begin(await api('/auth/v1/token?grant_type=password', {method:'POST', body:JSON.stringify({email, password})}, false)); }
   async function signUp(email, password){
@@ -112,15 +112,35 @@ const Sync = (() => {
     if (j && j.access_token) { await begin(j); return 'in'; }
     return 'confirm';
   }
-  function signOut(){ if (st.session) api('/auth/v1/logout', {method:'POST'}).catch(() => {}); st = {dirty:{}, gone:{}}; save(); render(); }
+  async function fromLink(){   // confirm / reset links land here with tokens in the address
+    const h = location.hash; if (!h.includes('access_token=')) return '';
+    const q = new URLSearchParams(h.slice(1)); history.replaceState(null, '', location.pathname + '#boxes');
+    try {
+      const user = await (await fetch(SYNC_URL.replace(/\/$/, '') + '/auth/v1/user', {headers:{apikey:SYNC_KEY, Authorization:'Bearer ' + q.get('access_token')}})).json();
+      if (!user || !user.id) throw 0;
+      await begin({access_token:q.get('access_token'), refresh_token:q.get('refresh_token'), expires_in:+q.get('expires_in') || 3600, user});
+      return q.get('type') || 'signup';
+    } catch(e) { return ''; }
+  }
+  function recover(email){ return api('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), {method:'POST', body:JSON.stringify({email})}, false); }
+  function setPassword(password){ return api('/auth/v1/user', {method:'PUT', body:JSON.stringify({password})}); }
+  async function signOut(){
+    await run().catch(() => {});
+    if (st.session) api('/auth/v1/logout', {method:'POST'}).catch(() => {});
+    st = {dirty:{}, gone:{}}; save();
+    await IDB.clear('docs').catch(() => {}); absorb([]); location.hash = 'boxes'; render();
+  }
+  function pending(){ return Object.keys(st.dirty).length + Object.keys(st.gone).length; }
+  let started = false;
   function start(){
     if (!on()) return Promise.resolve();
+    if (started) return run(); started = true;
     setInterval(() => { if (!document.hidden) run(); }, 60e3);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) run(); });
     window.addEventListener('online', () => run());
     return Promise.race([run(), sleep(5000)]);
   }
-  return {ready, on, touch, gone, run, start, signIn, signUp, signOut, status, badge, email:() => st.session && st.session.user.email};
+  return {ready, on, pending, fromLink, recover, setPassword, touch, gone, run, start, signIn, signUp, signOut, status, badge, email:() => st.session && st.session.user.email};
 })();
 
 /* ---------- Settings card ---------- */
@@ -129,7 +149,7 @@ function syncCard(){
   if (!Sync.on()) return '<div class="card"><b>Sync between devices</b><p class="small mut">Sign in to keep your boxes, decks and wishlist the same on your phone and computer. What\'s on this device now is added to your account.</p>' +
     '<label class="f" for="syemail">Email</label><input id="syemail" type="email" autocomplete="username" inputmode="email" autocapitalize="off">' +
     '<label class="f" for="sypass">Password</label><input id="sypass" type="password" autocomplete="current-password">' +
-    '<p id="symsg" class="small" style="min-height:1em"></p><div class="btnrow"><button class="btn primary" data-act="syin">Sign in</button><button class="btn" data-act="syup">Create account</button></div></div>';
+    '<p id="symsg" class="small" style="min-height:1em"></p><div class="btnrow"><button class="btn pri" data-act="syin">Sign in</button><button class="btn" data-act="syup">Create account</button></div></div>';
   return '<div class="card"><b>Sync between devices</b><p class="small">Signed in as ' + esc(Sync.email()) + '</p><p class="small mut" id="syncstat">' + esc(Sync.status()) + '</p>' +
     '<p class="small mut">Open this app on any phone or computer and sign in with the same account to see the same collection.</p><div class="btnrow"><button class="btn" data-act="synow">Sync now</button><button class="btn" data-act="syout">Sign out</button></div></div>';
 }
@@ -146,4 +166,31 @@ async function syncAuth(fn){
 ACTIONS.syin = () => syncAuth('in');
 ACTIONS.syup = () => syncAuth('up');
 ACTIONS.synow = () => Sync.run();
-ACTIONS.syout = () => sConfirm('Sign out?', 'Your collection stays on this device but stops syncing. Your account keeps everything.', 'Sign out', async () => Sync.signOut());
+ACTIONS.syout = async () => { await Sync.run(); sConfirm('Sign out?', (Sync.pending() ? 'Some changes haven\'t synced yet and will be lost. ' : '') + 'Your collection is removed from this device and stays safe in your account. Sign in again to get it back.', 'Sign out', async () => Sync.signOut()); };
+
+/* ---------- sign-in screen: the app needs an account before it opens ---------- */
+let authMode = 'in';
+function vAuth(){
+  const up = authMode === 'up', fg = authMode === 'forgot';
+  return '<div class="auth"><div class="authlogo">DeckPull</div><p class="mut">Your MTG collection, boxes and decks, on every device.</p><div class="card">' +
+    '<h2 style="margin-top:0">' + (up ? 'Create your account' : fg ? 'Reset your password' : 'Sign in') + '</h2>' +
+    '<label class="f" for="syemail">Email</label><input id="syemail" type="email" autocomplete="username" inputmode="email" autocapitalize="off">' +
+    (fg ? '' : '<label class="f" for="sypass">Password</label><input id="sypass" type="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '">') +
+    '<p id="symsg" class="small" style="min-height:1em"></p>' +
+    '<button class="btn pri wide" data-act="' + (up ? 'syup' : fg ? 'syforgot' : 'syin') + '">' + (up ? 'Create account' : fg ? 'Email me a reset link' : 'Sign in') + '</button>' +
+    '<div class="btnrow" style="margin-top:10px">' + (up || fg ? '<button class="btn" data-act="symode" data-m="in">I have an account</button>' : '<button class="btn" data-act="symode" data-m="up">Sign up</button><button class="btn" data-act="symode" data-m="forgot">Forgot password</button>') + '</div>' +
+    '</div><p class="small mut">Your account keeps your collection in sync between your phone and computer.</p></div>';
+}
+ACTIONS.symode = (id, a) => { authMode = a.dataset.m; render(); };
+ACTIONS.syforgot = async () => {
+  const email = ($('#syemail') || {}).value || '', m = $('#symsg');
+  if (!email.includes('@')) { m.textContent = 'Enter the email you signed up with.'; return; }
+  try { await Sync.recover(email.trim()); m.textContent = 'Check your email for a reset link.'; } catch(e) { m.textContent = e.message; }
+};
+function sNewPassword(){
+  sheet('<h2>Choose a new password</h2><label class="f" for="newpw">New password</label><input id="newpw" type="password" autocomplete="new-password"><p id="pwmsg" class="small"></p><div class="btnrow"><button class="btn" data-act="close">Later</button><button class="btn pri" data-act="sypw">Save password</button></div>');
+}
+ACTIONS.sypw = async () => {
+  const pw = $('#newpw').value; if (pw.length < 6) { $('#pwmsg').textContent = 'Use at least 6 characters.'; return; }
+  try { await Sync.setPassword(pw); close(); toast('Password saved'); } catch(e) { $('#pwmsg').textContent = e.message; }
+};

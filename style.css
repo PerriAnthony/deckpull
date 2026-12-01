@@ -68,7 +68,7 @@ nav.tabs a svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width
 nav.tabs a.on{color:var(--felt)}
 :root[data-theme=dark] nav.tabs a.on{color:var(--ok)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) nav.tabs a.on{color:var(--ok)}}
-input[type=text],input[type=search],input[type=file],select,textarea,input[type=number]{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+input[type=text],input[type=search],input[type=file],select,textarea,input[type=number],input[type=email],input[type=password]{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 textarea{min-height:180px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
 label.f{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 .sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
@@ -147,3 +147,7 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0}
 .prints{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .prints button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
 @media(min-width:480px){.hand{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+body.gate nav.tabs,body.gate #hdr{display:none}
+.auth{max-width:420px;margin:0 auto;padding:48px 0 24px}
+.authlogo{font:800 40px/1 "Inter Tight",sans-serif;letter-spacing:-.03em;color:var(--felt);margin-bottom:8px}
