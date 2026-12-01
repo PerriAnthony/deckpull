@@ -245,7 +245,7 @@ function vDeck(id){
     h += '<div class="sec">Out of the deckbox right now</div><div class="card"><ul class="list">' + [...p.pulls].sort((a, b) => S.locs[a.from].name.localeCompare(S.locs[b.from].name)).map(x => '<li>' + thumb(cardOf(x.name)) + '<span class="qty">' + x.qty + '×</span><span class="grow">' + esc(x.name) + '</span><span class="where">' + esc(S.locs[x.from].name) + (x.borrow ? '<br>borrowed' : '') + '</span></li>').join('') + '</ul></div>';
   }
   h += '<details class="card" style="margin-top:14px"><summary>Full list · ' + p.total + ' cards</summary>' + groupedList(d) + '</details>';
-  h += '<div class="btnrow"><a class="btn" href="#loc-' + esc(d.home) + '">Open deckbox</a><button class="btn" data-act="editdeck" data-id="' + esc(d.id) + '">Update list</button></div>';
+  h += '<div class="btnrow"><a class="btn" href="#loc-' + esc(d.home) + '">Open deckbox</a><button class="btn" data-act="editdeck" data-id="' + esc(d.id) + '">Update list</button><button class="btn" data-act="deldeck" data-id="' + esc(d.id) + '">Delete deck</button></div>';
   return h;
 }
 const TYPES = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'];
@@ -301,7 +301,7 @@ function vBoxes(){
   let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value (Scryfall, USD)</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh prices</button></div></div>';
   for (const t of ['box', 'binder', 'deckbox']) {
     const ls = locs.filter(l => l.type === t).sort((a, b) => a.name.localeCompare(b.name)); if (!ls.length) continue;
-    h += '<div class="sec">' + TYPE_NAME[t] + (t === 'deckbox' ? 'es' : 's') + '</div>';
+    h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + TYPE_NAME[t] + (t === 'deckbox' ? 'es' : 's') + ' (' + ls.length + ')</div>' + (t === 'binder' ? '<button class="btn" style="min-height:36px;padding:0 12px" data-act="allbox">Make all storage boxes</button>' : t === 'box' && ls.length > 1 ? '<button class="btn" style="min-height:36px;padding:0 12px" data-act="allbinder">Make all binders</button>' : '') + '</div>';
     h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
   h += '<div class="btnrow"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a></div>';
@@ -320,7 +320,7 @@ function vLoc(id){
   h += '<div class="card row"><div class="qr" style="width:96px">' + qrSvg(linkFor(id), 3) + '</div><div class="grow"><b>' + TYPE_NAME[l.type] + '</b><div class="small mut">' + sum(l.cards) + ' cards · ' + Object.keys(l.cards).length + ' different' + (locValue(l) ? ' · worth ' + usd(locValue(l)) : '') + (paid(l) ? ' · paid ' + paid(l) : '') + '</div><div class="small mut">Scan this label with your phone camera to open this page.</div></div></div>';
   h += '<input type="search" id="locq" autocomplete="off" autocorrect="off" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards">';
   h += '<div class="card" style="margin-top:10px"><ul class="list" id="loclist">' + locRows(l, '') + '</ul></div>';
-  h += '<div class="btnrow"><button class="btn pri" data-act="addcards" data-id="' + esc(id) + '">Add cards</button><button class="btn" data-act="rename" data-id="' + esc(id) + '">Rename</button>' + (!sum(l.cards) && !dk ? '<button class="btn" data-act="delloc" data-id="' + esc(id) + '">Delete</button>' : '') + '</div>';
+  h += '<div class="btnrow"><button class="btn pri" data-act="addcards" data-id="' + esc(id) + '">Add cards</button><button class="btn" data-act="rename" data-id="' + esc(id) + '">Settings</button></div>';
   return h;
 }
 function locRows(l, q){
@@ -454,9 +454,34 @@ function sCard(id, name){
   sheet(h);
 }
 function sRename(id){
-  const l = S.locs[id];
-  sheet('<h2>Rename</h2><form id="fren"><label class="f" for="rn">Name</label><input type="text" id="rn" required value="' + esc(l.name) + '"><div class="btnrow"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Save</button></div></form>');
-  $('#fren').addEventListener('submit', async e => { e.preventDefault(); l.name = $('#rn').value.trim(); await put(l); close(); render(); });
+  const l = S.locs[id], dk = deckOfBox(id), n = sum(l.cards);
+  const others = locOptions('', x => x.id !== id);
+  sheet('<h2>' + esc(l.name) + ' settings</h2><form id="fren"><label class="f" for="rn">Name</label><input type="text" id="rn" required value="' + esc(l.name) + '">' +
+    '<label class="f" for="rt">Kind</label><select id="rt"' + (dk ? ' disabled' : '') + '>' + ['box', 'binder', 'deckbox'].map(t => '<option value="' + t + '"' + (t === l.type ? ' selected' : '') + '>' + TYPE_NAME[t] + '</option>').join('') + '</select>' +
+    (dk ? '<div class="small mut" style="margin-top:4px">This is the deckbox for ' + esc(dk.name) + '. Delete that deck first to change it.</div>' : '') +
+    '<div class="btnrow"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Save</button></div></form>' +
+    '<details style="margin-top:22px"><summary style="color:var(--miss)">Delete this ' + TYPE_NAME[l.type].toLowerCase() + '</summary>' +
+    (dk ? '<p class="small mut">Delete the deck ' + esc(dk.name) + ' first.</p>' :
+      (n ? '<label class="f" for="dto">Its ' + n.toLocaleString() + ' cards</label><select id="dto"><option value="">Choose where they go</option>' + others + '<option value="__gone">Remove them from my collection</option></select>' : '<p class="small mut">It\'s empty, so no cards are lost.</p>') +
+      '<div class="btnrow"><button type="button" class="btn" id="delgo" style="color:var(--miss)">Delete</button></div>') + '</details>');
+  $('#fren').addEventListener('submit', async e => { e.preventDefault(); l.name = $('#rn').value.trim(); if (!dk) l.type = $('#rt').value; await put(l); close(); render(); toast('Saved'); });
+  const go = $('#delgo'); if (!go) return;
+  go.onclick = async () => {
+    const to = n ? $('#dto').value : '';
+    if (n && !to) { toast('Choose where its cards go first'); return; }
+    if (to === '__gone' && go.dataset.sure !== '1') { go.dataset.sure = '1'; go.textContent = 'Tap again to remove ' + n.toLocaleString() + ' cards'; return; }
+    if (n && to !== '__gone') { const b = S.locs[to]; for (const [c, q] of Object.entries(l.cards)) { b.cards[c] = (b.cards[c] || 0) + q; addPrints(b, c, (l.prints || {})[c]); } await put(b); }
+    await drop(l); close(); location.hash = 'boxes'; render(); toast(l.name + ' deleted');
+  };
+}
+function sDeleteDeck(id){
+  const d = S.decks[id];
+  sConfirm('Delete ' + d.name + '?', 'The deck list is removed. Its cards stay in ' + (S.locs[d.home] ? S.locs[d.home].name : 'their deckbox') + ', which becomes a normal deckbox you can rename, change or delete.', 'Delete deck', async () => { await drop(d); location.hash = 'decks'; });
+}
+async function convertAll(from, to){
+  const ls = Object.values(S.locs).filter(l => l.type === from && !deckOfBox(l.id));
+  for (const l of ls) { l.type = to; await put(l); }
+  render(); toast(ls.length + ' changed to ' + TYPE_NAME[to].toLowerCase() + (to === 'box' ? 'es' : 's'));
 }
 function sConfirm(title, body, label, fn){
   sheet('<h2>' + esc(title) + '</h2><p>' + esc(body) + '</p><div class="btnrow"><button class="btn" data-act="close">Cancel</button><button class="btn pri" id="yes">' + esc(label) + '</button></div>');
@@ -513,7 +538,7 @@ function sManaBox(){
     if (!data || !data.groups.length) { box.innerHTML = '<div class="note" style="margin-top:12px">' + (text.trim() ? 'This file has no Name column I can read.' : '') + '</div>'; go.disabled = true; return; }
     const total = data.groups.reduce((a, g) => a + sum(g.cards), 0);
     let h = '<div class="card" style="margin-top:12px"><b>' + total.toLocaleString() + ' cards found</b>';
-    if (data.hasBinders) h += '<div class="small mut">Each ManaBox binder becomes a box here. ManaBox decks become deckboxes.</div><ul class="list">' + data.groups.map(g => '<li><span class="grow">' + esc(g.binder) + (g.type === 'deck' ? ' <span class="pill p-ok">deck</span>' : '') + '</span><span class="qty">' + sum(g.cards).toLocaleString() + '</span></li>').join('') + '</ul>';
+    if (data.hasBinders) h += '<label class="f" for="mbkind">ManaBox binders become</label><select id="mbkind"><option value="box">Storage boxes</option><option value="binder">Binders</option></select><div class="small mut" style="margin-top:4px">ManaBox decks become deckboxes.</div><ul class="list">' + data.groups.map(g => '<li><span class="grow">' + esc(g.binder) + (g.type === 'deck' ? ' <span class="pill p-ok">deck</span>' : '') + '</span><span class="qty">' + sum(g.cards).toLocaleString() + '</span></li>').join('') + '</ul>';
     else h += '<label class="f" for="mbto">Put them in</label><select id="mbto"><option value="__new">A new box called "ManaBox collection"</option>' + locOptions('') + '</select>';
     if (data.skipped) h += '<div class="small mut">Skipped ' + data.skipped + ' cards on ManaBox lists (wishlists aren\'t cards you own).</div>';
     h += '<label class="chk" style="border:0"><input type="checkbox" id="mbreplace"><span class="small">Replace what\'s already in boxes with the same name (use this when re-importing)</span></label></div>';
@@ -530,7 +555,7 @@ function sManaBox(){
       if (!data.hasBinders && $('#mbto').value !== '__new') l = S.locs[$('#mbto').value];
       const name = g.binder || 'ManaBox collection';
       if (!l) l = Object.values(S.locs).find(x => x.name.toLowerCase() === name.toLowerCase());
-      if (!l) { l = {kind:'loc', id:uid('l'), type: g.type === 'deck' ? 'deckbox' : g.type === 'binder' ? 'binder' : 'box', name, cards:{}}; made++; }
+      if (!l) { l = {kind:'loc', id:uid('l'), type: g.type === 'deck' ? 'deckbox' : ($('#mbkind') ? $('#mbkind').value : 'box'), name, cards:{}}; made++; }
       else if (replace) { l.cards = {}; l.prints = {}; }
       for (const [c, q] of Object.entries(g.cards)) { l.cards[c] = (l.cards[c] || 0) + q; n += q; addPrints(l, c, (g.prints || {})[c]); }
       if (JSON.stringify(l).length > 250000) { toast(name + ' is too big for one box, split it in ManaBox'); continue; }
@@ -631,7 +656,9 @@ document.addEventListener('click', async e => {
     case 'prices': toast('Refreshing prices from Scryfall'); enrich(true); break;
     case 'backup': backup(); break;
     case 'rename': sRename(id); break;
-    case 'delloc': sConfirm('Delete ' + S.locs[id].name + '?', 'It is empty, so no cards are lost.', 'Delete', async () => { await drop(S.locs[id]); location.hash = 'boxes'; }); break;
+    case 'deldeck': sDeleteDeck(id); break;
+    case 'allbox': sConfirm('Make every binder a storage box?', 'All binders become storage boxes. Their cards don\'t move. You can change any one back in its Settings.', 'Change them', () => convertAll('binder', 'box')); break;
+    case 'allbinder': sConfirm('Make every storage box a binder?', 'All storage boxes become binders. Their cards don\'t move.', 'Change them', () => convertAll('box', 'binder')); break;
     case 'wipe': sConfirm('Clear everything?', 'Every box, binder, deckbox and deck is removed from this phone. Save a backup first if you might want it back.', 'Clear everything', async () => { for (const x of [...Object.values(S.locs), ...Object.values(S.decks)]) await drop(x); location.hash = 'decks'; }); break;
     case 'dlabels': saveLabels(); break;
     case 'confirm': {
