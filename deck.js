@@ -71,7 +71,7 @@ function sectionList(d, key){
   return ['Commander', ...TYPES, 'Other'].filter(t => g[t]).map(t => '<div class="sec">' + t + ' (' + g[t].reduce((a, n) => a + cards[n], 0) + ')</div><div class="card"><ul class="list">' +
     g[t].sort((a, b) => ((cardOf(a) || {}).cmc || 0) - ((cardOf(b) || {}).cmc || 0) || a.localeCompare(b)).map(n => row(n, cards[n], key)).join('') + '</ul></div>').join('');
   function row(n, q, k){
-    const c = cardOf(n), owned = Object.values(S.locs).reduce((a, l) => a + (l.cards[n] || 0), 0);
+    const c = deckCardOf(d, n), owned = Object.values(S.locs).reduce((a, l) => a + (l.cards[n] || 0), 0);
     return '<li>' + thumb(c, 30) + '<span class="qty">' + q + '</span><button class="grow tapname" data-act="deckcard" data-id="' + esc(d.id) + '" data-name="' + esc(n) + '" data-sec="' + k + '">' + esc(n) + (!c && unresolved.has(n) ? '<span class="small" style="display:block;color:var(--miss)">name not recognised · tap to fix</span>' : owned ? '' : '<span class="small" style="display:block;color:var(--miss)">not owned</span>') + '</button><span class="mana">' + mana(c && c.mana) + '</span></li>';
   }
 }
@@ -127,7 +127,7 @@ function deckTest(d){
 
 /* deck card sheet: quantities per section, commander, remove */
 function sDeckCard(id, name, sec){
-  const d = S.decks[id], c = cardOf(name);
+  const d = S.decks[id], c = deckCardOf(d, name);
   const q = k => (d[k] || {})[name] || 0;
   let h = '<div class="cardview">' + (c && c.normal ? '<img alt="' + esc(name) + '" src="' + esc(c.normal) + '">' : '<div class="ph big"></div>') + '</div><h2 style="margin-top:12px">' + esc(name) + ' <span class="mana">' + mana(c && c.mana) + '</span></h2><div class="small mut">' + esc(c ? c.type : '') + (c && marketOf(c) ? ' · ' + usd(marketOf(c)) : '') + '</div>';
   if (c && c.oracle) h += '<p class="small" style="white-space:pre-line">' + esc(c.oracle) + '</p>';
@@ -237,7 +237,7 @@ async function loadEdh(d){
     EDH[slug] = {state:'ok', decks:j.num_decks_avg || j.potential_decks || 0, lists:lists.map(l => ({h:l.header, cards:(l.cardviews || []).map(c => ({n:c.name, syn:c.synergy, inc:c.inclusion != null ? c.inclusion : c.num_decks, pot:c.potential_decks}))}))};
     // Suggested cards you don't own aren't cached yet: fetch their pictures and prices in batches.
     const need = [...new Set(EDH[slug].lists.flatMap(l => l.cards.map(c => c.n)))].filter(n => !cardOf(n));
-    (async () => { for (let i = 0; i < need.length; i += 75) { try { const r = await sf('/cards/collection', {identifiers:need.slice(i, i + 75).map(name => ({name: name.split(' // ')[0]}))}); await cacheCards(r.data || []); } catch(x) {} if (route === 'deck-' + d.id && deckTab[d.id] === 'ideas') render(); } })();
+    (async () => { for (let i = 0; i < need.length; i += 75) { try { const r = await sf('/cards/collection', {identifiers:need.slice(i, i + 75).map(name => ({name: name.split(' // ')[0]}))}); await cacheCards(r.data || [], true); } catch(x) {} if (route === 'deck-' + d.id && deckTab[d.id] === 'ideas') render(); } })();
   } catch(e) { EDH[slug] = {state:'error', err:e instanceof TypeError ? 'Couldn\'t reach EDHREC from this browser' : e.message}; }
   if (route === 'deck-' + d.id) render();
 }

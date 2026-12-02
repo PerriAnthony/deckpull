@@ -43,6 +43,11 @@ async function boot(){
     await IDB.open();
     absorb(await IDB.all('docs'));
     for (const c of await IDB.all('cards')) CARD.set(c.k, c.v);
+    if (!localStorage.getItem('dp-namefix1')) {   // name defaults could have been taken over by a specific printing: rebuild them
+      const ks = [...CARD.keys()].filter(k => k.startsWith('n:')); ks.forEach(k => CARD.delete(k));
+      for (const k of ks) await IDB.del('cards', k).catch(() => {});
+      try { localStorage.setItem('dp-namefix1', '1'); } catch(e) {}
+    }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   } catch(e) { toast('This browser blocked storage, nothing will be saved'); }
   ready = true; render();
@@ -68,15 +73,20 @@ function slim(c){
     oracle:c.oracle_text || (c.card_faces || []).map(x => x.oracle_text || '').join('\n'), colors:c.colors || f.colors || [], pt:c.power != null ? c.power + '/' + c.toughness : (f.power != null ? f.power + '/' + f.toughness : ''), loy:c.loyalty || f.loyalty || '',
     legal:Object.fromEntries(['commander', 'standard', 'pioneer', 'modern', 'legacy', 'vintage', 'pauper', 'brawl', 'oathbreaker'].map(k => [k, (c.legalities || {})[k] || ''])), edhrec:(c.related_uris || {}).edhrec || '', rank:c.edhrec_rank || 0, prod:c.produced_mana || [], kw:c.keywords || [], released:c.released_at || '', back:((c.card_faces || [])[1] || {}).image_uris ? c.card_faces[1].image_uris.normal : ''};
 }
-function cacheCards(list){
+// byName: these came from a by-name lookup, so they are Scryfall's default printing and can stand in for the name.
+// A specific printing (by id, set + number, a scan) never becomes what a bare name shows, so one fancy copy can't
+// change the picture and price of every other copy.
+function cacheCards(list, byName){
   const rows = [];
   for (const raw of list) {
-    const c = slim(raw);
+    const c = slim(raw), dflt = typeof byName === 'function' ? byName(c) : !!byName;
     CARD.set('id:' + c.id, c); rows.push({k:'id:' + c.id, v:c});
-    for (const nm of [c.name, c.name.split(' // ')[0]]) { const k = 'n:' + nm.toLowerCase(); const old = CARD.get(k); if (!old || old.id === c.id || !old.prices.usd) { CARD.set(k, c); rows.push({k, v:c}); } }
+    const sk = 'sn:' + c.set + '|' + c.cn; CARD.set(sk, c); rows.push({k:sk, v:c});
+    for (const nm of [c.name, c.name.split(' // ')[0]]) { const k = 'n:' + nm.toLowerCase(), old = CARD.get(k); if (dflt || (old && old.id === c.id)) { CARD.set(k, c); rows.push({k, v:c}); } }
   }
   return IDB.putMany('cards', rows).catch(() => {});
 }
+function deckCardOf(d, n){ const x = d && (d.prints || {})[n]; return (x && x.s && x.n && CARD.get('sn:' + x.s + '|' + x.n)) || cardOf(n); }
 function cardOf(name, id){ return (id && CARD.get('id:' + id)) || CARD.get('n:' + String(name).toLowerCase()) || CARD.get('n:' + String(name).split(' // ')[0].toLowerCase()) || null; }
 const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}, cardmarket:{label:'Cardmarket (via Scryfall)', cur:'EUR', get:(p, f) => f ? (p.eur_foil || p.eur) : (p.eur || p.eur_foil)}, cardhoarder:{label:'Cardhoarder (MTGO tix)', cur:'TIX', get:p => p.tix},
   cardkingdom:{label:'Card Kingdom (retail, daily)', cur:'USD', ck:true, get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}};
@@ -132,9 +142,13 @@ async function enrich(force){
   const setnums = new Map();   // printings known by set and number but not yet tied to a Scryfall card
   for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) { const pr = (l.prints || {})[n]; if (pr && pr.length) pr.forEach(x => { if (!x.id && x.s && x.n) setnums.set(x.s + '|' + x.n, {set:x.s, collector_number:String(x.n)}); else want(n, x.id); }); else want(n); }
   if (setnums.size) await linkPrintings([...setnums.values()]);
-  for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) want(n);
+  const snIds = new Set();
+  for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) {
+    want(n); const x = (d.prints || {})[n];
+    if (x && x.s && x.n && !CARD.get('sn:' + x.s + '|' + x.n)) snIds.add(x.s + '|' + x.n);
+  }
   for (const n of Object.keys(S.want.cards || {})) want(n);
-  const idents = [...[...ids].map(id => ({id})), ...[...names].map(name => ({name}))];
+  const idents = [...[...ids].map(id => ({id})), ...[...snIds].map(k => ({set:k.split('|')[0], collector_number:k.split('|')[1]})), ...[...names].map(name => ({name}))];
   if (!idents.length) { resolveNames().then(autoCommanders); return; }
   let done = 0, failed = 0; sfFail = false; sfErr = '';
   for (let i = 0; i < idents.length; i += 75) {
@@ -142,7 +156,7 @@ async function enrich(force){
     const chunk = idents.slice(i, i + 75);
     let ok = false;
     for (let t = 0; t < 3 && !ok; t++) {
-      try { const res = await sf('/cards/collection', {identifiers: chunk}); await cacheCards(res.data || []); ok = true; }
+      try { const res = await sf('/cards/collection', {identifiers: chunk}); await cacheCards(res.data || [], c => !ids.has(c.id) && !snIds.has(c.set + '|' + c.cn)); ok = true; }
       catch(e) { sfErr = String(e && e.message || e); await sleep(800 * (t + 1)); }
     }
     if (!ok) failed += chunk.length;
@@ -167,12 +181,13 @@ async function resolveNames(){
   for (const [n, h] of todo) {
     let c = null;
     try { if (h.s && h.n) { const r = await sf('/cards/' + encodeURIComponent(h.s) + '/' + encodeURIComponent(h.n)); if (r && r.object === 'card') c = r; } } catch(e) {}
-    if (!c) try { const r = await sf('/cards/named?fuzzy=' + encodeURIComponent(n.replace(/ \/\/ .*/, ''))); if (r && r.object === 'card') c = r; } catch(e) {}
+    let byName = false;
+    if (!c) try { const r = await sf('/cards/named?fuzzy=' + encodeURIComponent(n.replace(/ \/\/ .*/, ''))); if (r && r.object === 'card') { c = r; byName = true; } } catch(e) {}
     if (!c) { unresolved.add(n); continue; }
-    await cacheCards([c]);
+    await cacheCards([c], byName);
     if (c.name !== n) { await renameCard(n, c.name); fixed++; }
   }
-  render(); if (fixed) toast(fixed + ' card name' + (fixed > 1 ? 's' : '') + ' matched to Scryfall');
+  render(); if (fixed) { toast(fixed + ' card name' + (fixed > 1 ? 's' : '') + ' matched to Scryfall'); setTimeout(() => enrich(), 500); }
 }
 // Rename a card in every deck, box and the wishlist (merging with copies already under the new name).
 async function renameCard(from, to){
@@ -398,7 +413,7 @@ function vDeck(id){
 }
 const TYPES = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'];
 function typeOf(name){ const c = cardOf(name); if (!c) return 'Other'; const front = c.type.split(' // ')[0]; return TYPES.find(t => front.includes(t)) || 'Other'; }
-function deckValue(d){ return Object.entries(d.cards).reduce((a, [n, q]) => a + marketOf(cardOf(n)) * q, 0); }
+function deckValue(d){ return Object.entries(d.cards).reduce((a, [n, q]) => a + marketOf(deckCardOf(d, n), ((d.prints || {})[n] || {}).f) * q, 0); }
 function groupedList(d){
   const g = {};
   for (const n of Object.keys(d.cards)) { const t = n === d.commander ? 'Commander' : typeOf(n); (g[t] = g[t] || []).push(n); }
