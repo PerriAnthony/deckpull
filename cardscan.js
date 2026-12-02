@@ -6,12 +6,13 @@ ROUTES.scan = () => {
   header('Scan cards');
   if (!scanDest || !S.locs[scanDest]) scanDest = (Object.values(S.locs).find(l => l.type !== 'deckbox') || Object.values(S.locs)[0] || {}).id || '';
   setTimeout(startCardScan, 0);
-  return modeBar() +
+  const nSaved = scanned.reduce((a, x) => a + x.q, 0);
+  return modeBar() + (nSaved ? '<div class="card row" style="gap:10px;padding:8px 12px;margin-bottom:8px"><span class="grow small"><b>' + nSaved + ' saved</b> this session</span><button class="btn pri" style="min-height:36px" data-act="scdone">Done</button></div>' : '') +
     '<div class="row" style="gap:8px;margin-bottom:8px"><select id="scdest" aria-label="Add scanned cards to" style="flex:1">' + (Object.keys(S.locs).length ? locOptions(scanDest) : '<option value="">Add a box first</option>') + '</select><label class="row small" style="gap:6px"><input type="checkbox" id="scfoil"' + (scanFoil ? ' checked' : '') + '>Foil</label><label class="row small" style="gap:6px"><input type="checkbox" id="scauto"' + (scanAuto ? ' checked' : '') + '>Auto add</label></div>' +
     '<div class="scanbox card-scan"><video id="cam" playsinline muted></video><div class="cardguide"><i class="tband"></i><i class="bband"></i></div></div>' +
-    '<p id="scanmsg" class="mut small" style="text-align:center;margin:8px 0">Starting camera…</p><div id="scanhit"></div>' +
+    '<p id="scanmsg" class="mut small" style="text-align:center;margin:8px 0">' + (cardScan ? 'Line the card up with the frame.' : 'Starting camera…') + '</p><div id="scanhit">' + (hit && !scanAuto ? hitHtml(hit) : '') + '</div>' +
     '<form id="scman" class="card" style="padding:10px 12px"><input type="search" id="scmanq" autocomplete="off" placeholder="Can\'t scan it? Type the name"><div id="scmanres" class="ac"></div></form>' +
-    (scanned.length ? '<div class="sec">Added this session (' + scanned.reduce((a, x) => a + x.q, 0) + ')</div><div class="card"><ul class="list">' + scanned.slice().reverse().slice(0, 30).map((x, i) => '<li>' + thumb(x.c, 30) + '<span class="grow">' + esc(x.c.name) + '<span class="small mut" style="display:block">' + esc(x.c.set.toUpperCase() + ' #' + x.c.cn + (x.f ? ' · foil' : '') + ' → ' + (S.locs[x.to] ? S.locs[x.to].name : '')) + '</span></span><button class="btn" style="min-height:34px;padding:0 10px" data-act="scundo" data-i="' + (scanned.length - 1 - i) + '">Undo</button></li>').join('') + '</ul></div>' : '');
+    (scanned.length ? '<div class="sec">Saved this session (' + scanned.reduce((a, x) => a + x.q, 0) + ')</div><div class="note small" style="margin-bottom:8px">Each card is saved to its box the moment you add it. Tap Done when you\'re finished.</div><div class="card"><ul class="list"><div class="card"><ul class="list">' + scanned.slice().reverse().slice(0, 30).map((x, i) => '<li>' + thumb(x.c, 30) + '<span class="grow">' + esc(x.c.name) + '<span class="small mut" style="display:block">' + esc(x.c.set.toUpperCase() + ' #' + x.c.cn + (x.f ? ' · foil' : '') + ' → ' + (S.locs[x.to] ? S.locs[x.to].name : '')) + '</span></span><button class="btn" style="min-height:34px;padding:0 10px" data-act="scundo" data-i="' + (scanned.length - 1 - i) + '">Undo</button></li>').join('') + '</ul></div>' : '');
 };
 function modeBar(){ return '<div class="seg"><button class="' + (scanMode === 'cards' ? 'on' : '') + '" data-act="scmode" data-m="cards">Add cards</button><button class="' + (scanMode === 'labels' ? 'on' : '') + '" data-act="scmode" data-m="labels">Box labels</button></div>'; }
 ACTIONS.scmode = (id, a) => { stopCardScan(); stopScan(); scanMode = a.dataset.m; render(); };
@@ -86,6 +87,13 @@ async function startCardScan(){
 }
 function stopCardScan(){ if (!cardScan) return; cardScan.stop = true; if (cardScan.stream) cardScan.stream.getTracks().forEach(t => t.stop()); cardScan = null; }
 let hit = null;
+// The card the camera found, waiting for Add. Kept in 'hit' and drawn by the route, so a sync or price refresh
+// re-rendering the page doesn't wipe it before it's added.
+function hitHtml(c){
+  const to = S.locs[scanDest];
+  return '<div class="card hit"><div class="row">' + thumb(c, 56) + '<div class="grow"><b>' + esc(c.name) + '</b><div class="small mut">' + esc(c.set_name + ' · #' + c.cn) + (scanFoil ? ' · foil' : '') + (marketOf(c, scanFoil) ? ' · ' + usd(marketOf(c, scanFoil)) : '') + '</div><button class="small" style="background:none;border:0;padding:4px 0;color:inherit;text-decoration:underline;cursor:pointer" data-act="scprint">Wrong printing?</button></div></div>' +
+    '<div class="row" style="gap:8px;margin-top:8px"><button class="btn pri grow" data-act="scadd">' + (to ? 'Add to ' + esc(to.name) : 'Choose a box first') + '</button><button class="btn" data-act="scskip">Skip</button></div><div class="small mut" style="margin-top:6px">Not saved until you tap Add.</div></div>';
+}
 function showHit(raw){
   const c = slim(raw); cacheCards([raw]);
   if (cardScan && c.id === cardScan.lastId && Date.now() - cardScan.seen < 5000) return;
@@ -93,17 +101,24 @@ function showHit(raw){
   hit = c;
   if (scanAuto && scanDest) { addScanned(c); return; }
   const box = $('#scanhit'); if (!box) return;
-  box.innerHTML = '<div class="card row hit">' + thumb(c, 56) + '<div class="grow"><b>' + esc(c.name) + '</b><div class="small mut">' + esc(c.set_name + ' · #' + c.cn) + (marketOf(c, scanFoil) ? ' · ' + usd(marketOf(c, scanFoil)) : '') + '</div><button class="small" style="background:none;border:0;padding:4px 0;color:inherit;text-decoration:underline;cursor:pointer" data-act="scprint">Wrong printing?</button></div><button class="btn pri" data-act="scadd">Add</button></div>';
+  box.innerHTML = hitHtml(c);
   if (navigator.vibrate) navigator.vibrate(30);
 }
 async function addScanned(c){
   const l = S.locs[scanDest]; if (!l) { toast('Choose a box to add to'); return; }
   l.cards[c.name] = (l.cards[c.name] || 0) + 1;
   addPrints(l, c.name, [{s:c.set, sn:c.set_name, n:c.cn, f:scanFoil, r:c.rarity, c:'near mint', l:'en', p:0, cu:'USD', id:c.id, q:1}]);
-  await put(l); scanned.push({c, to:l.id, f:scanFoil, q:1}); toast('Added ' + c.name);
-  const keep = $('#scanhit') && $('#scanhit').innerHTML; render(); if (!scanAuto && keep) $('#scanhit').innerHTML = '';
+  await put(l); scanned.push({c, to:l.id, f:scanFoil, q:1}); toast('Saved ' + c.name + ' to ' + l.name);
+  if (hit && hit.id === c.id) hit = null; render();
 }
 ACTIONS.scadd = () => { if (hit) addScanned(hit); };
+ACTIONS.scskip = () => { hit = null; if (cardScan) { cardScan.last = ''; } const b = $('#scanhit'); if (b) b.innerHTML = ''; };
+ACTIONS.scdone = () => {
+  const n = scanned.reduce((a, x) => a + x.q, 0), to = [...new Set(scanned.map(x => x.to))].filter(id => S.locs[id]), last = to[to.length - 1];
+  stopCardScan(); scanned = []; hit = null;
+  toast(n + ' card' + (n === 1 ? '' : 's') + ' saved to ' + to.map(id => S.locs[id].name).join(', '));
+  location.hash = last ? 'loc-' + last : 'boxes';
+};
 ACTIONS.scundo = async (id, a) => {
   const x = scanned[+a.dataset.i]; if (!x) return; const l = S.locs[x.to];
   if (l && l.cards[x.c.name]) { l.cards[x.c.name]--; if (!l.cards[x.c.name]) delete l.cards[x.c.name]; const arr = (l.prints || {})[x.c.name] || []; const p = arr.find(y => y.id === x.c.id && !!y.f === !!x.f); if (p) { p.q--; if (!p.q) arr.splice(arr.indexOf(p), 1); } await put(l); }
@@ -119,6 +134,7 @@ ACTIONS.scpick = (id, a) => { const pid = JSON.parse(a.dataset.raw), raw = (wind
 document.addEventListener('change', e => {
   if (e.target.id === 'scdest') scanDest = e.target.value;
   if (e.target.id === 'scfoil') scanFoil = e.target.checked;
+  if ((e.target.id === 'scdest' || e.target.id === 'scfoil') && hit && $('#scanhit')) $('#scanhit').innerHTML = hitHtml(hit);
   if (e.target.id === 'scauto') scanAuto = e.target.checked;
 });
 let scmT = null;
