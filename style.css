@@ -298,18 +298,19 @@ img.thumb[data-cid]{cursor:zoom-in;-webkit-touch-callout:none;user-select:none}
 .rgrule{padding:10px 0;border-bottom:1px solid var(--line)}.rgrule select,.rgrule input{width:auto;min-height:38px}
 
 html{touch-action:manipulation}
-/* scan screen on a phone: everything fits, nothing scrolls */
+/* scan screen on a phone: everything fits, nothing scrolls. The camera is card-shaped and as tall as the space
+   left between the controls and the tab bar; the frame fills most of it. */
 body.scanning{overflow:hidden;overscroll-behavior:none;position:fixed;inset:0;width:100%}
-body.scanning main#view{box-sizing:border-box;height:calc(100dvh - 64px - env(safe-area-inset-top,0px) - 96px - env(safe-area-inset-bottom,0px));padding-bottom:6px;overflow:hidden}
+body.scanning main#view{box-sizing:border-box;height:calc(100dvh - 64px - env(safe-area-inset-top,0px) - 92px - env(safe-area-inset-bottom,0px));padding-top:10px;padding-bottom:6px;overflow:hidden}
 .scanwrap{display:flex;flex-direction:column;gap:8px;height:100%}
 .scanwrap .seg{flex:1;margin:0}
-.scanwrap .scanbox{aspect-ratio:auto;max-height:none;flex:1;min-height:180px;width:100%}
-.scanslot{min-height:104px;display:flex;flex-direction:column;justify-content:center}
-.scanslot #scanmsg{text-align:center;margin:0}
-.scanslot #scanhit:not(:empty)+#scanmsg{display:none}
-.scanslot .hit{margin:0;padding:10px 12px}
-#scman{position:relative}
-#scman .ac{position:absolute;left:0;right:0;bottom:100%;z-index:5}
-body:not(.scanning) .scanwrap{height:auto}
-body:not(.scanning) .scanwrap .scanbox{aspect-ratio:3/4;max-height:62vh;flex:none}
-.scanslot .hit>.small.mut:last-child{display:none}
+.scanarea{flex:1;min-height:0;display:flex;justify-content:center}
+.scanwrap .scanbox{height:100%;max-height:none;aspect-ratio:63/88;max-width:100%;margin:0}
+.scanwrap .cardguide{width:92%;width:min(92cqw,calc(94cqh * 63 / 88));box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+#scanmsg{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);margin:0;max-width:90%;padding:5px 12px;border-radius:999px;background:rgba(10,12,16,.62);color:#fff;font-size:12.5px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scanhit:empty{display:none}
+#scanhit .hit{margin:0;padding:10px 12px}
+#scanhit .hit>.small.mut:last-child{display:none}
+body:not(.scanning) .scanarea{flex:none}
+body:not(.scanning) .scanwrap .scanbox{height:auto;width:min(100%,420px);aspect-ratio:63/88;max-height:70vh}
+
