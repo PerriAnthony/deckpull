@@ -497,7 +497,7 @@ function vBoxes(){
     h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + ({binder:'Binders', box:'Storage boxes', deckbox:'Deckboxes'})[t] + ' (' + ls.length + ')</div>' + '</div>';
     h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap loctile k-' + l.type + '" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
-  h += '<div class="btnrow actions"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a></div>';
+  h += '<div class="btnrow actions"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a><a class="btn" href="#reorg">' + (S.meta.reorg ? 'Continue reorganizing' : 'Reorganize collection') + '</a></div>';
   h += '<details style="margin-top:24px"><summary class="small mut">Backup and reset</summary><p class="small mut">' + (Sync.on() ? 'Your collection syncs to your account. A backup file is still a good idea now and then.' : 'Your collection is saved on this phone only. Save a backup file now and then, and use it to move to another device.') + '</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div><div class="btnrow"><button class="btn" data-act="wipe">Clear everything</button></div></details>';
   return h;
 }
@@ -579,7 +579,7 @@ function render(){
   const v = ROUTES[k] ? () => ROUTES[k](id) : ({decks:vDecks, boxes:vBoxes, find:vFind, labels:vLabels, scan:vScan, deck:()=>vDeck(id), pull:()=>vPull(id), loc:()=>vLoc(id)}[k] || vDecks);
   const ae = document.activeElement, keepId = ae && ae.id && ae.matches('#view input[type=search], #view input[type=text]') ? ae.id : null, keepVal = keepId ? ae.value : '', keepPos = keepId ? ae.selectionStart : 0;
   $('#view').innerHTML = v();
-  const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:DESKTOP.matches ? 'settings' : 'boxes', search:'find'}[k] || k;
+  const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:DESKTOP.matches ? 'settings' : 'boxes', reorg:'boxes', search:'find'}[k] || k;
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const c = $('#confirm');
   if (k === 'pull' && S.decks[id]) {
