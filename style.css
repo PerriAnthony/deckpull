@@ -294,3 +294,4 @@ nav.tabs a.deskonly{display:none}
 #peek.center{left:50%!important;top:50%!important;transform:translate(-50%,-50%);width:min(86vw,320px);max-height:86vh;overflow:auto}
 img.thumb[data-cid]{cursor:zoom-in;-webkit-touch-callout:none;user-select:none}
 .rowprice{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--mut);min-width:4.2em;text-align:right;white-space:nowrap}
+.rgrule{padding:10px 0;border-bottom:1px solid var(--line)}.rgrule select,.rgrule input{width:auto;min-height:38px}
