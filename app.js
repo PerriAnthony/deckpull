@@ -94,7 +94,7 @@ const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p,
 const CK_URL = 'https://raw.githubusercontent.com/PerriAnthony/deckpull/prices/ck.json';
 let CK = null, ckBusy = false;
 async function loadCK(force){
-  if (ckBusy || S.meta.source !== 'cardkingdom') return;
+  if (ckBusy) return;
   ckBusy = true;
   try {
     if (!CK) { const rows = await IDB.all('cards').catch(() => []); const r = rows.find(x => x.k === 'ck'); if (r) CK = r.v; }
@@ -102,29 +102,40 @@ async function loadCK(force){
       const r = await fetch(CK_URL, {cache:'no-store'}); if (!r.ok) throw new Error('Card Kingdom prices ' + r.status);
       const j = await r.json(); CK = {date:j.date, at:Date.now(), p:j.p}; await IDB.putMany('cards', [{k:'ck', v:CK}]).catch(() => {});
     }
-  } catch(e) { if (!CK) toast('Couldn\'t load Card Kingdom prices, showing TCGplayer for now'); }
+  } catch(e) { if (!CK && S.meta.source === 'cardkingdom') toast('Couldn\'t load Card Kingdom prices, showing TCGplayer for now'); }
   ckBusy = false; render();
 }
 let FX = {};
-// The price of one printing in the chosen source and currency, with where it came from.
+// The price of one printing in the chosen currency, with where it came from. The chosen source goes first; if it has no
+// price for this finish, the other sources are tried (Card Kingdom, TCGplayer, Cardmarket) before ever showing a foil at
+// its non-foil price, so a foil-only rarity isn't valued like the cheap version.
 function priceInfo(c, foil){
   const out = {v:0, from:'', note:'', at:0}; if (!c) return out;
-  const key = S.meta.source || 'tcgplayer', src = SOURCES[key] || SOURCES.tcgplayer, p = c.prices || {};
-  let v = 0, cur = src.cur;
-  if (src.ck && CK && CK.p[c.id]) { const ck = CK.p[c.id]; v = foil ? ck[1] : ck[0] || ck[1]; if (foil && !v && ck[0]) { v = ck[0]; out.note = 'no foil price listed, showing non-foil'; } out.from = 'Card Kingdom retail'; out.at = CK.at; }
-  if (!v) {
-    const pick = key === 'cardmarket' ? [p.eur_foil, p.eur] : key === 'cardhoarder' ? [p.tix, p.tix] : [p.usd_foil || p.usd_etched, p.usd];
-    cur = key === 'cardmarket' ? 'EUR' : key === 'cardhoarder' ? 'TIX' : 'USD';
-    v = parseFloat(foil ? pick[0] : pick[1] || pick[0]) || 0;
-    if (foil && !v) { v = parseFloat(pick[1]) || 0; if (v) out.note = 'no foil price listed, showing non-foil'; }
-    out.from = (key === 'cardmarket' ? 'Cardmarket trend' : key === 'cardhoarder' ? 'Cardhoarder (MTGO)' : 'TCGplayer market') + ' via Scryfall' + (src.ck ? ' (Card Kingdom doesn\'t list this printing)' : '');
-    out.at = c.ts;
-  }
-  if (v && cur !== 'TIX') { const to = S.meta.currency || cur, r = FX[cur + to]; if (to !== cur && r) v *= r; }
-  out.v = v; return out;
+  const key = S.meta.source || 'tcgplayer', p = c.prices || {}, ck = CK && CK.p[c.id];
+  const via = {
+    cardkingdom: f => ck && (f ? ck[1] : ck[0]) ? {v:f ? ck[1] : ck[0], cur:'USD', from:'Card Kingdom retail', at:CK.at} : null,
+    tcgplayer: f => { const v = parseFloat(f ? p.usd_foil || p.usd_etched : p.usd); return v ? {v, cur:'USD', from:'TCGplayer market via Scryfall', at:c.ts} : null; },
+    cardmarket: f => { const v = parseFloat(f ? p.eur_foil : p.eur); return v ? {v, cur:'EUR', from:'Cardmarket trend via Scryfall', at:c.ts} : null; },
+    cardhoarder: () => { const v = parseFloat(p.tix); return v ? {v, cur:'TIX', from:'Cardhoarder (MTGO)', at:c.ts} : null; }
+  };
+  if (key === 'cardhoarder') { const r = via.cardhoarder(); if (r) Object.assign(out, r); return out; }
+  const order = [key, ...['cardkingdom', 'tcgplayer', 'cardmarket'].filter(k => k !== key)];
+  let r = null, f = !!foil;
+  for (const k of order) if ((r = via[k](f))) break;
+  if (!r && f) { for (const k of order) if ((r = via[k](false))) break; if (r) out.note = 'no foil price from any source, showing non-foil'; }
+  if (!r) return out;
+  if (r.from.split(' ')[0] !== (SOURCES[key] || SOURCES.tcgplayer).label.split(' ')[0]) out.note = out.note || ((SOURCES[key] || SOURCES.tcgplayer).label.split(' (')[0] + ' has no ' + (f ? 'foil ' : '') + 'price for this printing');
+  let v = r.v; const to = S.meta.currency || (SOURCES[key] || SOURCES.tcgplayer).cur;
+  if (to !== r.cur) { const x = FX[r.cur + to]; if (x) v *= x; else if (r.cur === 'EUR' && FX['EUR' + to] == null) loadRate('EUR', to); }
+  out.v = v; out.from = r.from; out.at = r.at; return out;
 }
 function marketOf(c, foil){ return priceInfo(c, foil).v; }
 function curNow(){ const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur; if (src === 'TIX') return 'TIX'; const to = S.meta.currency || src; return to === src || FX[src + to] ? to : src; }
+const rateAsked = {};
+async function loadRate(from, to){
+  if (rateAsked[from + to]) return; rateAsked[from + to] = 1;
+  try { const j = await (await fetch('https://api.frankfurter.app/latest?from=' + from + '&to=' + to)).json(); if (j.rates && j.rates[to]) { FX[from + to] = j.rates[to]; S.meta.fx = FX; put(S.meta, true); render(); } } catch(e) {}
+}
 async function loadFx(){
   const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur, to = S.meta.currency || src; if (src === 'TIX' || to === src || FX[src + to]) return;
   try { const r = await fetch('https://api.frankfurter.app/latest?from=' + src + '&to=' + to); const j = await r.json(); if (j.rates && j.rates[to]) { FX[src + to] = j.rates[to]; S.meta.fx = FX; put(S.meta, true); render(); } }
