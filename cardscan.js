@@ -62,14 +62,21 @@ async function scanText(v){
 }
 async function startCardScan(){
   if (!$('#cam') || scanMode !== 'cards') return;
-  if (cardScan) { if (cardScan.stream && $('#cam').srcObject !== cardScan.stream) { const v = $('#cam'); v.srcObject = cardScan.stream; v.play().catch(() => {}); const m = $('#scanmsg'); if (m) m.textContent = 'Line the card up with the frame.'; } return; }
+  if (cardScan) {
+    // A re-render (sync, prices) drew a fresh <video>. Put the live one back instead of re-attaching the stream:
+    // iPhone Safari often leaves a re-attached stream black until the page is reloaded.
+    const v = $('#cam');
+    if (cardScan.video && v !== cardScan.video) { v.replaceWith(cardScan.video); cardScan.video.play().catch(() => {}); }
+    else if (cardScan.stream && v.srcObject !== cardScan.stream) { v.srcObject = cardScan.stream; v.play().catch(() => {}); }
+    return;
+  }
   const msg = t => { const m = $('#scanmsg'); if (m) m.textContent = t; };
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg('This browser can\'t open the camera. Type the name below instead.'); return; }
   cardScan = {stop:false, last:'', lastId:'', seen:0};
   try {
     const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:1920}, height:{ideal:1080}, focusMode:'continuous'}, audio:false});
     cardScan.stream = stream; if (cardScan.stop) return stopCardScan();
-    const v = $('#cam'); v.srcObject = stream; await v.play();
+    const v = $('#cam'); v.srcObject = stream; cardScan.video = v; await v.play();
     await getOcr(msg); msg('Line the card up with the frame. Keep the name and the bottom-left corner sharp.');
     const loop = async () => {
       if (!cardScan || cardScan.stop || !$('#cam')) return;
