@@ -165,7 +165,7 @@ async function renameCard(from, to){
   if (S.meta.tags && from in S.meta.tags) { S.meta.tags[to] = [...new Set([...(S.meta.tags[to] || []), ...S.meta.tags[from]])]; delete S.meta.tags[from]; await put(S.meta); }
 }
 function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : Sync.on() ? Sync.badge() : 'On this phone'); }
-const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
+const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" data-cid="' + esc(c.id) + '" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
 const CURSYM = {USD:'$', CAD:'CA$', EUR:'€', GBP:'£', AUD:'A$', JPY:'¥', TIX:''};
 const usd = v => { const cur = curNow(); const n = (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}); return cur === 'TIX' ? n + ' tix' : (CURSYM[cur] || cur + ' ') + n; };
 function locValue(l){

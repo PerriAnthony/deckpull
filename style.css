@@ -285,3 +285,10 @@ body.gate{background:radial-gradient(90% 60% at 50% 0%,color-mix(in srgb,var(--f
 .sortbar select{width:auto;max-width:190px;padding:9px 34px 9px 12px;font-size:14px;font-weight:600;border-radius:12px}
 .row .sortbar{margin:0}
 .row .sortbar label{display:none}
+/* card peek */
+#peek{position:fixed;z-index:60;width:300px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-lg);overflow:hidden;pointer-events:none;animation:fade .12s}
+#peek img{display:block;width:100%;aspect-ratio:488/680;object-fit:cover;background:var(--chip)}
+#peek .pk{padding:12px 14px 14px}
+#peek .pk p{white-space:pre-line;margin:8px 0;line-height:1.45}
+#peek.center{left:50%!important;top:50%!important;transform:translate(-50%,-50%);width:min(86vw,320px);max-height:86vh;overflow:auto}
+img.thumb[data-cid]{cursor:zoom-in;-webkit-touch-callout:none;user-select:none}
