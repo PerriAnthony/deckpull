@@ -46,11 +46,57 @@ function parseBottom(t){
   return lang && num ? {set:lang[1].toLowerCase(), cn:String(+num[1])} : null;
 }
 const cleanTitle = t => t.replace(/[^A-Za-z0-9',\- ]/g, ' ').replace(/\s+/g, ' ').trim();
+/* Older frames have no set code or number at the bottom, so the card is found from its title line alone. OCR misreads
+   letters, so the text is matched against every card name (Scryfall's catalog, cached for a week) by edit distance
+   instead of asking Scryfall's fuzzy search, which gives up on a couple of wrong letters. */
+let NAMES = null, namesBusy = null;
+async function loadNames(){
+  if (NAMES) return NAMES; if (namesBusy) return namesBusy;
+  namesBusy = (async () => {
+    let rec = null; try { rec = (await IDB.all('cards')).find(x => x.k === 'names'); } catch(e) {}
+    let list = rec && rec.v && Date.now() - rec.v.at < 7 * DAY ? rec.v.list : null;
+    if (!list) { try { const r = await sf('/catalog/card-names'); list = r.data || []; IDB.putMany('cards', [{k:'names', v:{at:Date.now(), list}}]).catch(() => {}); } catch(e) { list = rec && rec.v ? rec.v.list : []; } }
+    NAMES = list.map(n => { const f = n.split(' // ')[0].toLowerCase(); return {n, f, k:f.replace(/[^a-z0-9]/g, '')}; });
+    namesBusy = null; return NAMES;
+  })();
+  return namesBusy;
+}
+function editDist(a, b, max){
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = new Uint16Array(b.length + 1), cur = new Uint16Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    cur[0] = i; let lo = cur[0];
+    for (let j = 1; j <= b.length; j++) { const c = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1; cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c); if (cur[j] < lo) lo = cur[j]; }
+    if (lo > max) return max + 1; [prev, cur] = [cur, prev];
+  }
+  return prev[b.length];
+}
+// The closest card name to what the camera read, or null when nothing is close enough to trust.
+function bestName(text){
+  const t = String(text || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (t.length < 4 || !NAMES) return null;
+  const max = Math.max(1, Math.floor(t.length * 0.28));
+  let best = null, bd = max + 1;
+  for (const x of NAMES) {
+    let d = editDist(t, x.k, Math.min(max, bd));
+    // the title can be cut short by the frame or the mana cost: also compare with the start of the name
+    if (d > max && x.k.length > t.length + 2) { const p = editDist(t, x.k.slice(0, t.length), Math.min(max, bd)); if (p + 1 < d) d = p + 1; }
+    if (d < bd || (d === bd && best && x.k.length < best.k.length)) { bd = d; best = x; if (!d) break; }
+  }
+  return best && bd <= max ? best.n : null;
+}
+const rawByName = new Map();
 async function identify(title, bottom){
   const b = parseBottom(bottom);
   if (b) { try { const c = await sf('/cards/' + b.set + '/' + b.cn); if (c && c.object === 'card') { const tl = cleanTitle(title).toLowerCase(); if (!tl || c.name.toLowerCase().split(' ').some(w => w.length > 3 && tl.includes(w))) return c; } } catch(e) {} }
   const tt = cleanTitle(title); if (tt.length < 4) return null;
-  try { const c = await sf('/cards/named?fuzzy=' + encodeURIComponent(tt)); if (c && c.object === 'card') return c; } catch(e) {}
+  await loadNames();
+  const nm = bestName(tt);
+  if (nm) {
+    if (rawByName.has(nm)) return {...rawByName.get(nm), _guess:true};
+    try { const c = await sf('/cards/named?exact=' + encodeURIComponent(nm)); if (c && c.object === 'card') { rawByName.set(nm, c); return {...c, _guess:true}; } } catch(e) {}
+  }
+  if (!NAMES || !NAMES.length) try { const c = await sf('/cards/named?fuzzy=' + encodeURIComponent(tt)); if (c && c.object === 'card') return {...c, _guess:true}; } catch(e) {}
   return null;
 }
 async function scanText(v){
@@ -77,7 +123,7 @@ async function startCardScan(){
     const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:1920}, height:{ideal:1080}, focusMode:'continuous'}, audio:false});
     cardScan.stream = stream; if (cardScan.stop) return stopCardScan();
     const v = $('#cam'); v.srcObject = stream; cardScan.video = v; await v.play();
-    await getOcr(msg); msg('Line the card up with the frame. Keep the name and the bottom-left corner sharp.');
+    loadNames(); await getOcr(msg); msg('Line the card up with the frame. Keep the name and the bottom-left corner sharp.');
     const loop = async () => {
       if (!cardScan || cardScan.stop || !$('#cam')) return;
       try {
@@ -98,15 +144,15 @@ let hit = null;
 // re-rendering the page doesn't wipe it before it's added.
 function hitHtml(c){
   const to = S.locs[scanDest];
-  return '<div class="card hit"><div class="row">' + thumb(c, 56) + '<div class="grow"><b>' + esc(c.name) + '</b><div class="small mut">' + esc(c.set_name + ' · #' + c.cn) + (scanFoil ? ' · foil' : '') + (marketOf(c, scanFoil) ? ' · ' + usd(marketOf(c, scanFoil)) : '') + '</div><button class="small" style="background:none;border:0;padding:4px 0;color:inherit;text-decoration:underline;cursor:pointer" data-act="scprint">Wrong printing?</button></div></div>' +
+  return '<div class="card hit"><div class="row">' + thumb(c, 56) + '<div class="grow"><b>' + esc(c.name) + '</b><div class="small mut">' + esc(c.set_name + ' · #' + c.cn) + (scanFoil ? ' · foil' : '') + (marketOf(c, scanFoil) ? ' · ' + usd(marketOf(c, scanFoil)) : '') + '</div>' + (c.guess ? '<div class="small" style="margin-top:4px;color:var(--miss)">Found by name. This card doesn\'t show its set, so check the printing.</div><button class="btn" style="min-height:34px;padding:0 10px;margin-top:6px" data-act="scprint">Choose printing</button>' : '<button class="small" style="background:none;border:0;padding:4px 0;color:inherit;text-decoration:underline;cursor:pointer" data-act="scprint">Wrong printing?</button>') + '</div></div>' +
     '<div class="row" style="gap:8px;margin-top:8px"><button class="btn pri grow" data-act="scadd">' + (to ? 'Add to ' + esc(to.name) : 'Choose a box first') + '</button><button class="btn" data-act="scskip">Skip</button></div><div class="small mut" style="margin-top:6px">Not saved until you tap Add.</div></div>';
 }
 function showHit(raw){
-  const c = slim(raw); cacheCards([raw]);
+  const c = slim(raw); c.guess = !!raw._guess; delete raw._guess; cacheCards([raw]);
   if (cardScan && c.id === cardScan.lastId && Date.now() - cardScan.seen < 5000) return;
   if (cardScan) { cardScan.lastId = c.id; cardScan.seen = Date.now(); }
   hit = c;
-  if (scanAuto && scanDest) { addScanned(c); return; }
+  if (scanAuto && scanDest && !c.guess) { addScanned(c); return; }
   const box = $('#scanhit'); if (!box) return;
   box.innerHTML = hitHtml(c);
   if (navigator.vibrate) navigator.vibrate(30);
@@ -137,7 +183,7 @@ ACTIONS.scprint = async () => {
   sheet('<h2>Which printing?</h2><div class="prints">' + list.map(raw => { const c = slim(raw); return '<button data-act="scpick" data-raw="' + esc(JSON.stringify(raw.id)) + '">' + thumb(c, 70) + '<span class="small">' + esc(c.set.toUpperCase() + ' #' + c.cn) + '</span></button>'; }).join('') + '</div><div class="btnrow"><button class="btn" data-act="close">Cancel</button></div>');
   window._prints = list;
 };
-ACTIONS.scpick = (id, a) => { const pid = JSON.parse(a.dataset.raw), raw = (window._prints || []).find(x => x.id === pid); close(); if (raw) { if (cardScan) cardScan.lastId = ''; showHit(raw); } };
+ACTIONS.scpick = (id, a) => { const pid = JSON.parse(a.dataset.raw), raw = (window._prints || []).find(x => x.id === pid); close(); if (raw) { if (cardScan) cardScan.lastId = ''; showHit(raw); if (hit) hit.guess = false; const b = $('#scanhit'); if (b && hit) b.innerHTML = hitHtml(hit); } };
 document.addEventListener('change', e => {
   if (e.target.id === 'scdest') scanDest = e.target.value;
   if (e.target.id === 'scfoil') scanFoil = e.target.checked;
