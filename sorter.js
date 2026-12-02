@@ -93,6 +93,8 @@ async function soCamOn(){
   } catch(e) { soMsg('Camera blocked or missing. Allow camera access for this site, then come back to this page.'); }
   finally { SO.camBusy = false; }
 }
+// The guide is centred by the shared .cardguide rule; the sorter only sets how much of the frame it fills.
+function soGuideW(){ return 'min(' + SO.frame + 'cqw,calc(92cqh * 63 / 88))'; }
 function soCamOff(){ if (SO.stream) SO.stream.getTracks().forEach(t => t.stop()); SO.stream = null; }
 const soCamOptions = () => '<option value="">Default camera</option>' + SO.cams.map((d, i) => '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === SO.cam ? ' selected' : '') + '>' + esc(d.label || 'Camera ' + (i + 1)) + '</option>').join('');
 function soMsg(t){ if (SO.run) SO.run.msg = t; const m = $('#somsg'); if (m) m.textContent = t; }
@@ -289,7 +291,7 @@ function soLogHtml(run){
 function soRunHtml(run){
   const paused = run.state === 'paused';
   return '<div class="card" id="sostatus" style="padding:10px 14px;margin-bottom:10px">' + soStatusHtml(run) + '</div><div id="soverdict">' + soVerdictHtml(run) + '</div>' +
-    '<div class="scanbox card-scan"><video id="socam" playsinline muted></video><div class="cardguide" style="left:' + (50 - SO.frame / 2) + '%;right:' + (50 - SO.frame / 2) + '%"><i class="tband"></i><i class="bband"></i></div></div>' +
+    '<div class="scanbox card-scan"><video id="socam" playsinline muted></video><div class="cardguide" style="width:' + soGuideW() + '"><i class="tband"></i><i class="bband"></i></div></div>' +
     '<p id="somsg" class="mut small" style="text-align:center;margin:8px 0">' + esc(run.msg || 'Starting camera…') + '</p>' +
     '<div class="btnrow" style="margin-top:0">' + (paused ? '<button class="btn pri" data-act="soresume">Resume</button>' : SO.dev ? '<button class="btn" data-act="sopause">Pause</button>' : '<button class="btn pri" data-act="soread">Read this card</button><button class="btn" data-act="sounreadable">Can\'t be read</button>') + '<button class="btn" data-act="sofinish">Finish</button></div>' +
     (SO.dev ? '' : '<label class="row small" style="gap:8px;margin-top:10px"><input type="checkbox" id="sohands"' + (SO.hands ? ' checked' : '') + '>Read each new card by itself. Untick to read only when you press the button or the space bar.</label>') +
@@ -376,5 +378,5 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'soframe') return;
-  SO.frame = +e.target.value; soSave(); const g = $('.cardguide'); if (g) { g.style.left = g.style.right = (50 - SO.frame / 2) + '%'; }
+  SO.frame = +e.target.value; soSave(); const g = $('.cardguide'); if (g) g.style.width = soGuideW();
 });
