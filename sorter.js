@@ -80,6 +80,8 @@ async function soCamOn(){
   if (SO.camBusy) return; SO.camBusy = true;
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera');
+    // iPhone Safari allows one live camera stream, so close the card and label scanners first
+    if (typeof stopCardScan === 'function') stopCardScan(); if (typeof stopScan === 'function') stopScan();
     const size = {width:{ideal:1920}, height:{ideal:1080}};
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({video:SO.cam ? {deviceId:{exact:SO.cam}, ...size} : {facingMode:'environment', ...size}, audio:false}); }
