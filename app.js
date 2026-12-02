@@ -354,6 +354,8 @@ async function applyMoves(moves){
 }
 
 /* ---------- UI helpers ---------- */
+// It's an app, not a web page: no pinch zoom (iPhone Safari ignores the viewport setting for that) or double-tap zoom.
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), {passive:false}));
 let route = '', picks = {}, lastUndo = null;
 function toast(msg){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
 function header(title, back){
@@ -580,6 +582,7 @@ function render(){
   $('#view').innerHTML = v();
   const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:DESKTOP.matches ? 'settings' : 'boxes', reorg:'boxes', search:'find'}[k] || k;
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  document.body.classList.toggle('scanning', k === 'scan' && typeof scanMode !== 'undefined' && scanMode === 'cards' && !DESKTOP.matches);
   const c = $('#confirm');
   if (k === 'pull' && S.decks[id]) {
     const total = pullMoves(S.decks[id], true).length;
