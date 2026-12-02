@@ -461,6 +461,7 @@ function vPull(id){
   stops.forEach((lid, si) => {
     const l = S.locs[lid], owner = l.type === 'deckbox' ? deckOfBox(lid) : null;
     h += '<div class="card stop' + (owner ? ' borrow' : '') + '"><div class="stophead">' + locIcon(l) + '<h3>' + (si + 1) + '. ' + esc(l.name) + '</h3><span class="small mut">' + (n => n + (n === 1 ? ' card' : ' cards'))(groups[lid].reduce((a,x)=>a+x.qty,0)) + '</span></div>';
+    if (!owner && ACTIONS.sosort) h += '<button class="btn" style="min-height:36px;margin:2px 0 6px" data-act="sosort" data-deck="' + esc(id) + '" data-loc="' + esc(lid) + '">Sort this box with the card sorter</button>';
     if (owner) h += '<div class="small mut" style="margin-bottom:4px">Borrowing from <b>' + esc(owner.name) + '</b>. That deck will show these as out until you swap them back.</div>';
     h += groups[lid].map(x => { const on = picks[x.key] === true; return '<label class="chk' + (on ? ' done' : '') + '"><input type="checkbox" data-pick="' + esc(x.key) + '"' + (on ? ' checked' : '') + '>' + thumb(cardOf(x.name), 40) + '<span class="qty">' + x.qty + '×</span><span class="nm grow">' + esc(x.name) + '</span></label>'; }).join('') + '</div>';
   });
@@ -504,7 +505,7 @@ function vLoc(id){
   const l = S.locs[id]; if (!l) return notFound();
   header(l.name, 'boxes');
   const dk = l.type === 'deckbox' ? deckOfBox(id) : null;
-  let h = '<div class="btnrow" style="margin:0 0 12px"><button class="btn pri" data-act="addcards" data-id="' + esc(id) + '">Add cards</button><button class="btn" data-act="rename" data-id="' + esc(id) + '">Settings</button></div>';
+  let h = '<div class="btnrow" style="margin:0 0 12px"><button class="btn pri" data-act="addcards" data-id="' + esc(id) + '">Add cards</button><button class="btn" data-act="rename" data-id="' + esc(id) + '">Settings</button>' + (ACTIONS.sointake && !dk ? '<button class="btn" data-act="sointake" data-id="' + esc(id) + '">Scan in with the sorter</button>' : '') + '</div>';
   if (dk) {
     const p = plan(dk);
     h += '<a class="tap" href="#deck-' + esc(dk.id) + '" style="border-left:6px solid ' + (p.pulls.length || p.missing.length ? 'var(--pull)' : 'var(--ok)') + '"><div class="small mut">This deckbox holds</div><div class="deckname">' + esc(dk.name) + '</div><div style="margin-top:6px">' + statusPill(p) + '</div>' + meter(p) + '</a>';

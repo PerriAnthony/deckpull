@@ -14,7 +14,7 @@ ROUTES.scan = () => {
     '<form id="scman" class="card" style="padding:10px 12px"><input type="search" id="scmanq" autocomplete="off" placeholder="Can\'t scan it? Type the name"><div id="scmanres" class="ac"></div></form>' +
     (scanned.length ? '<div class="sec">Saved this session (' + scanned.reduce((a, x) => a + x.q, 0) + ')</div><div class="note small" style="margin-bottom:8px">Each card is saved to its box the moment you add it. Tap Done when you\'re finished.</div><div class="card"><ul class="list"><div class="card"><ul class="list">' + scanned.slice().reverse().slice(0, 30).map((x, i) => '<li>' + thumb(x.c, 30) + '<span class="grow">' + esc(x.c.name) + '<span class="small mut" style="display:block">' + esc(x.c.set.toUpperCase() + ' #' + x.c.cn + (x.f ? ' · foil' : '') + ' → ' + (S.locs[x.to] ? S.locs[x.to].name : '')) + '</span></span><button class="btn" style="min-height:34px;padding:0 10px" data-act="scundo" data-i="' + (scanned.length - 1 - i) + '">Undo</button></li>').join('') + '</ul></div>' : '');
 };
-function modeBar(){ return '<div class="seg"><button class="' + (scanMode === 'cards' ? 'on' : '') + '" data-act="scmode" data-m="cards">Add cards</button><button class="' + (scanMode === 'labels' ? 'on' : '') + '" data-act="scmode" data-m="labels">Box labels</button></div>'; }
+function modeBar(){ return '<div class="seg"><button class="' + (scanMode === 'cards' ? 'on' : '') + '" data-act="scmode" data-m="cards">Add cards</button><button class="' + (scanMode === 'labels' ? 'on' : '') + '" data-act="scmode" data-m="labels">Box labels</button><button data-go="sorter">Sorter</button></div>'; }
 ACTIONS.scmode = (id, a) => { stopCardScan(); stopScan(); scanMode = a.dataset.m; render(); };
 
 async function getOcr(msg){

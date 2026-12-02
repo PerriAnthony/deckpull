@@ -294,3 +294,11 @@ nav.tabs a.deskonly{display:none}
 #peek.center{left:50%!important;top:50%!important;transform:translate(-50%,-50%);width:min(86vw,320px);max-height:86vh;overflow:auto}
 img.thumb[data-cid]{cursor:zoom-in;-webkit-touch-callout:none;user-select:none}
 .rowprice{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--mut);min-width:4.2em;text-align:right;white-space:nowrap}
+
+/* card sorter: the pile the current card goes on */
+.soverdict{border-radius:18px;padding:14px 16px;margin-bottom:10px;text-align:center;border:2px solid var(--line);background:var(--card2)}
+.soverdict b{display:block;font:800 26px/1.1 var(--ui);letter-spacing:.02em}
+.soverdict span{display:block;font-size:14px;margin-top:4px}
+.soverdict.p-a{border-color:var(--ok);background:var(--okbg)}
+.soverdict.p-a b{color:var(--ok)}
+.soverdict.p-check{border-color:var(--pull)}
