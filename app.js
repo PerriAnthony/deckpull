@@ -96,23 +96,42 @@ async function loadCK(force){
   ckBusy = false; render();
 }
 let FX = {};
-function marketOf(c, foil){
-  if (!c) return 0; const src = SOURCES[S.meta.source] || SOURCES.tcgplayer;
-  const ck = src.ck && CK && CK.p[c.id], v = (ck && (foil ? ck[1] || ck[0] : ck[0] || ck[1])) || parseFloat(src.get(c.prices || {}, foil)) || 0; if (!v || src.cur === 'TIX') return v;
-  const to = S.meta.currency || src.cur; if (to === src.cur) return v;
-  const r = FX[src.cur + to]; return r ? v * r : v;
+// The price of one printing in the chosen source and currency, with where it came from.
+function priceInfo(c, foil){
+  const out = {v:0, from:'', note:'', at:0}; if (!c) return out;
+  const key = S.meta.source || 'tcgplayer', src = SOURCES[key] || SOURCES.tcgplayer, p = c.prices || {};
+  let v = 0, cur = src.cur;
+  if (src.ck && CK && CK.p[c.id]) { const ck = CK.p[c.id]; v = foil ? ck[1] : ck[0] || ck[1]; if (foil && !v && ck[0]) { v = ck[0]; out.note = 'no foil price listed, showing non-foil'; } out.from = 'Card Kingdom retail'; out.at = CK.at; }
+  if (!v) {
+    const pick = key === 'cardmarket' ? [p.eur_foil, p.eur] : key === 'cardhoarder' ? [p.tix, p.tix] : [p.usd_foil || p.usd_etched, p.usd];
+    cur = key === 'cardmarket' ? 'EUR' : key === 'cardhoarder' ? 'TIX' : 'USD';
+    v = parseFloat(foil ? pick[0] : pick[1] || pick[0]) || 0;
+    if (foil && !v) { v = parseFloat(pick[1]) || 0; if (v) out.note = 'no foil price listed, showing non-foil'; }
+    out.from = (key === 'cardmarket' ? 'Cardmarket trend' : key === 'cardhoarder' ? 'Cardhoarder (MTGO)' : 'TCGplayer market') + ' via Scryfall' + (src.ck ? ' (Card Kingdom doesn\'t list this printing)' : '');
+    out.at = c.ts;
+  }
+  if (v && cur !== 'TIX') { const to = S.meta.currency || cur, r = FX[cur + to]; if (to !== cur && r) v *= r; }
+  out.v = v; return out;
 }
+function marketOf(c, foil){ return priceInfo(c, foil).v; }
 function curNow(){ const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur; if (src === 'TIX') return 'TIX'; const to = S.meta.currency || src; return to === src || FX[src + to] ? to : src; }
 async function loadFx(){
   const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur, to = S.meta.currency || src; if (src === 'TIX' || to === src || FX[src + to]) return;
   try { const r = await fetch('https://api.frankfurter.app/latest?from=' + src + '&to=' + to); const j = await r.json(); if (j.rates && j.rates[to]) { FX[src + to] = j.rates[to]; S.meta.fx = FX; put(S.meta, true); render(); } }
   catch(e) { if (S.meta.fx && S.meta.fx[src + to]) FX[src + to] = S.meta.fx[src + to]; }
 }
+async function linkPrintings(idents){
+  const found = {};
+  for (let i = 0; i < idents.length; i += 75) { try { const r = await sf('/cards/collection', {identifiers:idents.slice(i, i + 75)}); await cacheCards(r.data || []); for (const c of r.data || []) found[c.set + '|' + c.collector_number] = c; } catch(e) {} }
+  for (const l of Object.values(S.locs)) { let ch = false; for (const [n, arr] of Object.entries(l.prints || {})) for (const x of arr) { const c = !x.id && found[x.s + '|' + x.n]; if (c) { x.id = c.id; x.sn = x.sn || c.set_name; x.r = x.r || c.rarity; ch = true; } } if (ch) await put(l); }
+}
 async function enrich(force){
   if (sfBusy) return;
   const ids = new Set(), names = new Set();
   const want = (name, id) => { const c = cardOf(name, id); const stale = !c || c.v !== 2 || (force && Date.now() - c.ts > 6e5) || Date.now() - c.ts > DAY; if (!stale) return; if (id && /^[0-9a-f-]{36}$/i.test(id)) ids.add(id); else names.add(name); };
-  for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) { const pr = (l.prints || {})[n]; if (pr && pr.length) pr.forEach(x => want(n, x.id)); else want(n); }
+  const setnums = new Map();   // printings known by set and number but not yet tied to a Scryfall card
+  for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) { const pr = (l.prints || {})[n]; if (pr && pr.length) pr.forEach(x => { if (!x.id && x.s && x.n) setnums.set(x.s + '|' + x.n, {set:x.s, collector_number:String(x.n)}); else want(n, x.id); }); else want(n); }
+  if (setnums.size) await linkPrintings([...setnums.values()]);
   for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) want(n);
   for (const n of Object.keys(S.want.cards || {})) want(n);
   const idents = [...[...ids].map(id => ({id})), ...[...names].map(name => ({name}))];

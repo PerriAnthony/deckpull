@@ -3,13 +3,13 @@
   const el = document.createElement('div'); el.id = 'peek'; el.hidden = true; document.body.appendChild(el);
   let cur = null, holdT = 0, held = false;
   const fill = c => {
-    const price = marketOf(c), pf = marketOf(c, true);
+    const pi = priceInfo(c), pfi = priceInfo(c, true), price = pi.v, pf = pfi.note ? 0 : pfi.v;
     el.innerHTML = '<img src="' + esc(c.normal || c.small) + '" alt="">' +
       '<div class="pk"><div class="row" style="gap:8px;align-items:flex-start"><b class="grow">' + esc(c.name) + '</b><span class="mana">' + mana(c.mana) + '</span></div>' +
       '<div class="small mut">' + esc([c.type, c.pt, c.loy ? 'Loyalty ' + c.loy : ''].filter(Boolean).join(' · ')) + '</div>' +
       (c.oracle ? '<p class="small">' + esc(c.oracle) + '</p>' : '') +
       '<div class="small mut">' + esc([c.set_name && c.set_name + (c.cn ? ' #' + c.cn : ''), c.rarity].filter(Boolean).join(' · ')) + '</div>' +
-      (price ? '<div class="small"><b>' + usd(price) + '</b>' + (pf && pf !== price ? ' · foil ' + usd(pf) : '') + '</div>' : '') + '</div>';
+      (price ? '<div class="small"><b>' + usd(price) + '</b>' + (pf && pf !== price ? ' · foil ' + usd(pf) : '') + '<div class="mut">' + esc(pi.from) + '</div></div>' : '') + '</div>';
   };
   const show = (img, x, y, center) => {
     const c = CARD.get('id:' + img.dataset.cid); if (!c) return;
