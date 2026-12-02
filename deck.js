@@ -10,7 +10,7 @@ const FORMATS = {
   vintage:{label:'Vintage', size:60, min:true, four:true},
   pauper:{label:'Pauper', size:60, min:true, four:true}
 };
-const SECTIONS = {cards:'Main', side:'Sideboard', maybe:'Maybeboard'};
+const SECTIONS = {cards:'Main', side:'Sideboard', maybe:'Maybeboard', stickers:'Sticker sheets'};
 const deckTab = {};
 let testHand = null;
 const isBasic = n => /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/.test(n);
@@ -22,6 +22,7 @@ function deckText(d, arena){
   if (d.commander) out.push('Commander', line(d.commander, 1), '');
   out.push('Deck', ...Object.entries(d.cards).filter(([n]) => n !== d.commander).sort((a, b) => a[0].localeCompare(b[0])).map(([n, q]) => line(n, n === d.commander ? q - 1 : q)).filter(l => !l.startsWith('0 ')));
   if (Object.keys(d.side || {}).length) out.push('', 'Sideboard', ...Object.entries(d.side).map(([n, q]) => line(n, q)));
+  if (!arena && Object.keys(d.stickers || {}).length) out.push('', 'Stickers', ...Object.entries(d.stickers).map(([n, q]) => line(n, q)));
   if (!arena && Object.keys(d.maybe || {}).length) out.push('', 'Maybeboard', ...Object.entries(d.maybe).map(([n, q]) => line(n, q)));
   return out.join('\n');
 }
@@ -65,14 +66,15 @@ ROUTES.deck = id => {
 
 function sectionList(d, key){
   const cards = d[key] || {}; const names = Object.keys(cards); if (!names.length) return '';
-  if (key !== 'cards') return '<div class="sec">' + SECTIONS[key] + ' (' + sum(cards) + ')</div><div class="card"><ul class="list">' + names.sort().map(n => row(n, cards[n], key)).join('') + '</ul></div>';
+  const val = ns => key === 'cards' || key === 'stickers' ? ns.reduce((a, n) => a + deckCardPrice(d, n, cards[n]), 0) : 0, tot = ns => { const v = val(ns); return v ? ' · ' + usd(v) : ''; };
+  if (key !== 'cards') return '<div class="sec">' + SECTIONS[key] + ' (' + sum(cards) + ')' + tot(names) + '</div><div class="card"><ul class="list">' + names.sort().map(n => row(n, cards[n], key)).join('') + '</ul></div>';
   const g = {};
   for (const n of names) { const t = n === d.commander ? 'Commander' : typeOf(n); (g[t] = g[t] || []).push(n); }
-  return ['Commander', ...TYPES, 'Other'].filter(t => g[t]).map(t => '<div class="sec">' + t + ' (' + g[t].reduce((a, n) => a + cards[n], 0) + ')</div><div class="card"><ul class="list">' +
+  return ['Commander', ...TYPES, 'Other'].filter(t => g[t]).map(t => '<div class="sec">' + t + ' (' + g[t].reduce((a, n) => a + cards[n], 0) + ')' + tot(g[t]) + '</div><div class="card"><ul class="list">' +
     g[t].sort((a, b) => ((cardOf(a) || {}).cmc || 0) - ((cardOf(b) || {}).cmc || 0) || a.localeCompare(b)).map(n => row(n, cards[n], key)).join('') + '</ul></div>').join('');
   function row(n, q, k){
     const c = deckCardOf(d, n), owned = Object.values(S.locs).reduce((a, l) => a + (l.cards[n] || 0), 0);
-    return '<li>' + thumb(c, 30) + '<span class="qty">' + q + '</span><button class="grow tapname" data-act="deckcard" data-id="' + esc(d.id) + '" data-name="' + esc(n) + '" data-sec="' + k + '">' + esc(n) + (!c && unresolved.has(n) ? '<span class="small" style="display:block;color:var(--miss)">name not recognised · tap to fix</span>' : owned ? '' : '<span class="small" style="display:block;color:var(--miss)">not owned</span>') + '</button><span class="mana">' + mana(c && c.mana) + '</span></li>';
+    return '<li>' + thumb(c, 30) + '<span class="qty">' + q + '</span><button class="grow tapname" data-act="deckcard" data-id="' + esc(d.id) + '" data-name="' + esc(n) + '" data-sec="' + k + '">' + esc(n) + (!c && unresolved.has(n) ? '<span class="small" style="display:block;color:var(--miss)">name not recognised · tap to fix</span>' : owned ? '' : '<span class="small" style="display:block;color:var(--miss)">not owned</span>') + '</button><span class="mana">' + mana(c && c.mana) + '</span>' + ((k === 'cards' || k === 'stickers') && deckCardPrice(d, n, q) ? '<span class="rowprice">' + usd(deckCardPrice(d, n, q)) + '</span>' : '') + '</li>';
   }
 }
 function deckList(d){
@@ -81,7 +83,7 @@ function deckList(d){
     '<button class="btn" data-act="dexport" data-id="' + esc(d.id) + '">Export</button></div>';
   h += issues.length ? '<details class="note" style="border-left:4px solid var(--miss)"><summary>' + issues.length + ' deck check' + (issues.length === 1 ? '' : 's') + ' to look at</summary><ul style="margin:6px 0 0;padding-left:18px">' + issues.slice(0, 40).map(x => '<li class="small">' + esc(x) + '</li>').join('') + '</ul></details>' : '<div class="note" style="border-left:4px solid var(--ok)">Legal for ' + FORMATS[f].label + '.</div>';
   h += '<form id="dadd" class="card" style="padding:10px 12px"><div class="row" style="gap:8px"><input type="search" id="daddq" data-id="' + esc(d.id) + '" autocomplete="off" placeholder="Add a card" style="flex:1"><select id="daddsec" style="width:auto">' + Object.entries(SECTIONS).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></div><div id="daddres" class="ac"></div></form>';
-  h += sectionList(d, 'cards') + sectionList(d, 'side') + sectionList(d, 'maybe');
+  h += sectionList(d, 'cards') + sectionList(d, 'side') + sectionList(d, 'stickers') + sectionList(d, 'maybe');
   if (d.commander) h += '<div class="btnrow"><button class="btn" data-act="dtab" data-id="' + esc(d.id) + '" data-tab="ideas">EDHREC suggestions for ' + esc(d.commander.split(',')[0]) + '</button></div>';
   return h;
 }
@@ -92,7 +94,7 @@ function deckStats(d){
   let lands = 0, spells = 0, mvSum = 0, val = 0; const pricey = [];
   for (const [n, q] of Object.entries(d.cards)) {
     const c = cardOf(n); const t = typeOf(n); types[t] = (types[t] || 0) + q;
-    const p = marketOf(c); val += p * q; pricey.push([n, p]);
+    const tp = deckCardPrice(d, n, q); val += tp; pricey.push([n, q ? tp / q : 0]);
     if (t === 'Land') { lands += q; (c && c.prod || []).forEach(x => { if (src[x] != null) src[x] += q; }); continue; }
     if (!c) continue;
     spells += q; mvSum += c.cmc * q; curve[Math.min(7, Math.floor(c.cmc))] += q;
@@ -101,6 +103,7 @@ function deckStats(d){
   }
   const mx = Math.max(1, ...curve);
   const COL = {W:'#e9dfb0', U:'#6aa8d8', B:'#8f8390', R:'#e07a5f', G:'#62a874', C:'#b9b1a8'};
+  for (const [n, q] of Object.entries(d.stickers || {})) val += deckCardPrice(d, n, q);
   let h = '<div class="stats2"><div><b>' + (spells ? (mvSum / spells).toFixed(2) : '–') + '</b><span>average mana value</span></div><div><b>' + lands + '</b><span>lands</span></div><div><b>' + usd(val) + '</b><span>deck value</span></div></div>';
   h += '<div class="sec">Mana curve</div><div class="card"><div class="curve">' + curve.map((v, i) => '<div><span class="small">' + (v || '') + '</span><i style="height:' + (v / mx * 100) + '%"></i><b class="small">' + (i === 7 ? '7+' : i) + '</b></div>').join('') + '</div></div>';
   const pipT = Object.values(pips).reduce((a, b) => a + b, 0) || 1, srcT = Object.values(src).reduce((a, b) => a + b, 0) || 1;

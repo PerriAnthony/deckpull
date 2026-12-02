@@ -33,6 +33,9 @@ function put(doc, local){
   if (doc.kind === 'meta') S.meta = doc; else if (doc.kind === 'want') S.want = doc; else (doc.kind === 'deck' ? S.decks : S.locs)[doc.id] = doc;
   return IDB.putMany('docs', [JSON.parse(JSON.stringify(doc))]).catch(() => toast('Could not save on this phone'));
 }
+// Card Kingdom is the default. Before it was, TCGplayer could be saved just because it was the default, so a stored
+// 'tcgplayer' only counts once the source has been picked by hand since this change (meta.srcPicked).
+function srcKey(){ const s = S.meta.source; return !s || (s === 'tcgplayer' && !S.meta.srcPicked) ? 'cardkingdom' : (SOURCES[s] ? s : 'cardkingdom'); }
 function drop(doc){
   delete (doc.kind === 'deck' ? S.decks : S.locs)[doc.id];
   if (typeof Sync !== 'undefined') Sync.gone(doc);
@@ -87,6 +90,7 @@ function cacheCards(list, byName){
   return IDB.putMany('cards', rows).catch(() => {});
 }
 function deckCardOf(d, n){ const x = d && (d.prints || {})[n]; return (x && x.s && x.n && CARD.get('sn:' + x.s + '|' + x.n)) || cardOf(n); }
+const deckNames = d => [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {}), ...Object.keys(d.stickers || {})];
 function cardOf(name, id){ return (id && CARD.get('id:' + id)) || CARD.get('n:' + String(name).toLowerCase()) || CARD.get('n:' + String(name).split(' // ')[0].toLowerCase()) || null; }
 const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}, cardmarket:{label:'Cardmarket (via Scryfall)', cur:'EUR', get:(p, f) => f ? (p.eur_foil || p.eur) : (p.eur || p.eur_foil)}, cardhoarder:{label:'Cardhoarder (MTGO tix)', cur:'TIX', get:p => p.tix},
   cardkingdom:{label:'Card Kingdom (retail, daily)', cur:'USD', ck:true, get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}};
@@ -102,7 +106,7 @@ async function loadCK(force){
       const r = await fetch(CK_URL, {cache:'no-store'}); if (!r.ok) throw new Error('Card Kingdom prices ' + r.status);
       const j = await r.json(); CK = {date:j.date, at:Date.now(), p:j.p}; await IDB.putMany('cards', [{k:'ck', v:CK}]).catch(() => {});
     }
-  } catch(e) { if (!CK && S.meta.source === 'cardkingdom') toast('Couldn\'t load Card Kingdom prices, showing TCGplayer for now'); }
+  } catch(e) { if (!CK && srcKey() === 'cardkingdom') toast('Couldn\'t load Card Kingdom prices, showing TCGplayer for now'); }
   ckBusy = false; render();
 }
 let FX = {};
@@ -111,7 +115,7 @@ let FX = {};
 // its non-foil price, so a foil-only rarity isn't valued like the cheap version.
 function priceInfo(c, foil){
   const out = {v:0, from:'', note:'', at:0}; if (!c) return out;
-  const key = S.meta.source || 'tcgplayer', p = c.prices || {}, ck = CK && CK.p[c.id];
+  const key = srcKey(), p = c.prices || {}, ck = CK && CK.p[c.id];
   const via = {
     cardkingdom: f => ck && (f ? ck[1] : ck[0]) ? {v:f ? ck[1] : ck[0], cur:'USD', from:'Card Kingdom retail', at:CK.at} : null,
     tcgplayer: f => { const v = parseFloat(f ? p.usd_foil || p.usd_etched : p.usd); return v ? {v, cur:'USD', from:'TCGplayer market via Scryfall', at:c.ts} : null; },
@@ -124,20 +128,20 @@ function priceInfo(c, foil){
   for (const k of order) if ((r = via[k](f))) break;
   if (!r && f) { for (const k of order) if ((r = via[k](false))) break; if (r) out.note = 'no foil price from any source, showing non-foil'; }
   if (!r) return out;
-  if (r.from.split(' ')[0] !== (SOURCES[key] || SOURCES.tcgplayer).label.split(' ')[0]) out.note = out.note || ((SOURCES[key] || SOURCES.tcgplayer).label.split(' (')[0] + ' has no ' + (f ? 'foil ' : '') + 'price for this printing');
-  let v = r.v; const to = S.meta.currency || (SOURCES[key] || SOURCES.tcgplayer).cur;
+  if (r.from.split(' ')[0] !== SOURCES[key].label.split(' ')[0]) out.note = out.note || (SOURCES[key].label.split(' (')[0] + ' has no ' + (f ? 'foil ' : '') + 'price for this printing');
+  let v = r.v; const to = S.meta.currency || SOURCES[key].cur;
   if (to !== r.cur) { const x = FX[r.cur + to]; if (x) v *= x; else if (r.cur === 'EUR' && FX['EUR' + to] == null) loadRate('EUR', to); }
   out.v = v; out.from = r.from; out.at = r.at; return out;
 }
 function marketOf(c, foil){ return priceInfo(c, foil).v; }
-function curNow(){ const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur; if (src === 'TIX') return 'TIX'; const to = S.meta.currency || src; return to === src || FX[src + to] ? to : src; }
+function curNow(){ const src = SOURCES[srcKey()].cur; if (src === 'TIX') return 'TIX'; const to = S.meta.currency || src; return to === src || FX[src + to] ? to : src; }
 const rateAsked = {};
 async function loadRate(from, to){
   if (rateAsked[from + to]) return; rateAsked[from + to] = 1;
   try { const j = await (await fetch('https://api.frankfurter.app/latest?from=' + from + '&to=' + to)).json(); if (j.rates && j.rates[to]) { FX[from + to] = j.rates[to]; S.meta.fx = FX; put(S.meta, true); render(); } } catch(e) {}
 }
 async function loadFx(){
-  const src = (SOURCES[S.meta.source] || SOURCES.tcgplayer).cur, to = S.meta.currency || src; if (src === 'TIX' || to === src || FX[src + to]) return;
+  const src = SOURCES[srcKey()].cur, to = S.meta.currency || src; if (src === 'TIX' || to === src || FX[src + to]) return;
   try { const r = await fetch('https://api.frankfurter.app/latest?from=' + src + '&to=' + to); const j = await r.json(); if (j.rates && j.rates[to]) { FX[src + to] = j.rates[to]; S.meta.fx = FX; put(S.meta, true); render(); } }
   catch(e) { if (S.meta.fx && S.meta.fx[src + to]) FX[src + to] = S.meta.fx[src + to]; }
 }
@@ -154,7 +158,7 @@ async function enrich(force){
   for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) { const pr = (l.prints || {})[n]; if (pr && pr.length) pr.forEach(x => { if (!x.id && x.s && x.n) setnums.set(x.s + '|' + x.n, {set:x.s, collector_number:String(x.n)}); else want(n, x.id); }); else want(n); }
   if (setnums.size) await linkPrintings([...setnums.values()]);
   const snIds = new Set();
-  for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) {
+  for (const d of Object.values(S.decks)) for (const n of deckNames(d)) {
     want(n); const x = (d.prints || {})[n];
     if (x && x.s && x.n && !CARD.get('sn:' + x.s + '|' + x.n)) snIds.add(x.s + '|' + x.n);
   }
@@ -184,7 +188,7 @@ async function enrich(force){
 const unresolved = new Set();
 async function resolveNames(){
   const hints = {};
-  for (const d of Object.values(S.decks)) for (const n of [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {})]) if (!cardOf(n)) hints[n] = hints[n] || (d.prints || {})[n] || {};
+  for (const d of Object.values(S.decks)) for (const n of deckNames(d)) if (!cardOf(n)) hints[n] = hints[n] || (d.prints || {})[n] || {};
   for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) if (!cardOf(n, ((l.prints || {})[n] || [])[0] && l.prints[n][0].id)) hints[n] = hints[n] || ((l.prints || {})[n] || [])[0] || {};
   for (const n of Object.keys(S.want.cards || {})) if (!cardOf(n)) hints[n] = hints[n] || {};
   const todo = Object.entries(hints).filter(([n]) => !unresolved.has(n)).slice(0, 40); if (!todo.length) return;
@@ -192,6 +196,7 @@ async function resolveNames(){
   for (const [n, h] of todo) {
     let c = null;
     try { if (h.s && h.n) { const r = await sf('/cards/' + encodeURIComponent(h.s) + '/' + encodeURIComponent(h.n)); if (r && r.object === 'card') c = r; } } catch(e) {}
+    if (!c && h.s && !h.n) try { const r = await sf('/cards/named?exact=' + encodeURIComponent(n) + '&set=' + encodeURIComponent(h.s)); if (r && r.object === 'card') c = r; } catch(e) {}
     let byName = false;
     if (!c) try { const r = await sf('/cards/named?fuzzy=' + encodeURIComponent(n.replace(/ \/\/ .*/, ''))); if (r && r.object === 'card') { c = r; byName = true; } } catch(e) {}
     if (!c) { unresolved.add(n); continue; }
@@ -204,7 +209,7 @@ async function resolveNames(){
 async function renameCard(from, to){
   if (!from || !to || from === to) return;
   const mv = (o, keep) => { if (!o || !(from in o)) return false; if (keep) o[to] = o[from]; else o[to] = (o[to] || 0) + o[from]; delete o[from]; return true; };
-  for (const d of Object.values(S.decks)) { let ch = mv(d.cards) | mv(d.side) | mv(d.maybe); if (d.prints && from in d.prints) { d.prints[to] = d.prints[from]; delete d.prints[from]; ch = 1; } if (d.commander === from) { d.commander = to; ch = 1; } if (ch) await put(d); }
+  for (const d of Object.values(S.decks)) { let ch = mv(d.cards) | mv(d.side) | mv(d.maybe) | mv(d.stickers); if (d.prints && from in d.prints) { d.prints[to] = d.prints[from]; delete d.prints[from]; ch = 1; } if (d.commander === from) { d.commander = to; ch = 1; } if (ch) await put(d); }
   for (const l of Object.values(S.locs)) { let ch = mv(l.cards); if (l.prints && from in l.prints) { const arr = l.prints[from]; delete l.prints[from]; addPrints(l, to, arr); ch = 1; } if (ch) await put(l); }
   if (mv(S.want.cards)) await put(S.want);
   if (S.meta.tags && from in S.meta.tags) { S.meta.tags[to] = [...new Set([...(S.meta.tags[to] || []), ...S.meta.tags[from]])]; delete S.meta.tags[from]; await put(S.meta); }
@@ -228,12 +233,12 @@ function mana(m){ return String(m || '').replace(/\{([^}]+)\}/g, (_, x) => '<i c
 /* Decklist text: Moxfield ("1 Sol Ring (C21) 263 *F*"), MTGO (.txt with a blank line before the sideboard, or .dek XML),
    Arena ("Deck" / "Sideboard" headings), or plain "1 Card" / "Card" lines. Returns cards, side, maybe, commander and printings. */
 const DECK_FORMATS = {auto:'Detect automatically', moxfield:'Moxfield (printing and foil)', mtgo:'MTGO (.txt or .dek)', arena:'MTG Arena', plain:'Plain text'};
-const HEAD = /^(commanders?|companions?|deck|main|mainboard|main deck|sideboard|side|sb|maybeboard|maybe|considering|tokens?|about|attractions|stickers|creatures?|lands?|instants?|sorcery|sorceries|artifacts?|enchantments?|planeswalkers?|battles?|spells|other|ramp|removal|draw)\b[^:]*:?\s*(\(\d+\))?$/i;
+const HEAD = /^(commanders?|companions?|deck|main|mainboard|main deck|sideboard|side|sb|maybeboard|maybe|considering|tokens?|about|attractions?|stickers?(?: sheets?)?|creatures?|lands?|instants?|sorcery|sorceries|artifacts?|enchantments?|planeswalkers?|battles?|spells|other|ramp|removal|draw)\b[^:]*:?\s*(\(\d+\))?$/i;
 function parseList(text, fmt){
   fmt = fmt || 'plain'; text = String(text || '');
-  const r = {cards:{}, side:{}, maybe:{}, commander:null, prints:{}, format:fmt};
+  const r = {cards:{}, side:{}, maybe:{}, stickers:{}, commander:null, prints:{}, format:fmt};
   const add = (sec, name, q, pr) => {
-    const t = sec === 'side' ? r.side : sec === 'maybe' ? r.maybe : r.cards; t[name] = (t[name] || 0) + q;
+    const t = sec === 'side' ? r.side : sec === 'maybe' ? r.maybe : sec === 'stick' ? r.stickers : r.cards; t[name] = (t[name] || 0) + q;
     if (sec === 'cmd' && !r.commander) r.commander = name;
     if (pr && (pr.s || pr.f)) (r.prints[name] = r.prints[name] || []).push({...pr, q, sec: sec === 'cmd' ? 'main' : sec});
   };
@@ -252,7 +257,7 @@ function parseList(text, fmt){
     let forced = null; const sb = line.match(/^SB:\s*(.+)$/i); if (sb) { forced = 'side'; line = sb[1]; }
     let m = line.match(/^(\d+)\s*x?\s+(.+)$/i) || line.match(/^x(\d+)\s+(.+)$/i);
     if (!m) {
-      if (HEAD.test(line)) { const h = line.toLowerCase(); sec = /^command/.test(h) ? 'cmd' : /^compan|^side|^sb\b/.test(h) ? 'side' : /^maybe|^consider/.test(h) ? 'maybe' : /^token|^about|^attract|^sticker/.test(h) ? 'skip' : 'main'; tail = null; continue; }
+      if (HEAD.test(line)) { const h = line.toLowerCase(); sec = /^command/.test(h) ? 'cmd' : /^compan|^side|^sb\b/.test(h) ? 'side' : /^maybe|^consider/.test(h) ? 'maybe' : /^sticker/.test(h) ? 'stick' : /^token|^about|^attract/.test(h) ? 'skip' : 'main'; tail = null; continue; }
       if (/^name\s/i.test(line) && sec === 'skip') continue;
       if (fmt === 'mtgo' || fmt === 'arena' || /^\d/.test(line)) continue;
       m = [line, '1', line];                                      // plain "Card Name" means one copy
@@ -266,8 +271,9 @@ function parseList(text, fmt){
     const b2 = name.match(/^\[([A-Za-z0-9]{2,6})\]\s+(.+)$/); if (b2) { pr.s = b2[1].toLowerCase(); name = b2[2]; }
     if (name.includes('/')) name = name.replace(/\s*\/{1,2}\s*/, ' // ');
     if (!name) continue;
+    if (sec === 'stick' && !pr.s) pr.s = 'sunf';
     seen = true;
-    if (tail && !forced) { tail[name] = (tail[name] || 0) + (+m[1]); (tail.__p = tail.__p || {})[name] = pr; continue; }
+    if (tail && !forced && sec !== 'stick') { tail[name] = (tail[name] || 0) + (+m[1]); (tail.__p = tail.__p || {})[name] = pr; continue; }
     add(forced || sec, name, +m[1], pr);
   }
   return sideOrCommander(r, tail, fmt === 'mtgo');
@@ -292,7 +298,8 @@ function plan(deck){
   const pulls = [], missing = [], back = [];
   const others = Object.values(S.locs).filter(l => l.id !== deck.home)
     .sort((a, b) => (a.type === 'deckbox') - (b.type === 'deckbox') || a.name.localeCompare(b.name));
-  for (const [name, q] of Object.entries(deck.cards)) {
+  const wantAll = {...(deck.stickers || {}), ...deck.cards};   // sticker sheets travel in the deckbox too
+  for (const [name, q] of Object.entries(wantAll)) {
     let need = q - (have[name] || 0);
     for (const l of others) {
       if (need <= 0) break;
@@ -303,13 +310,14 @@ function plan(deck){
   }
   const storage = Object.values(S.locs).filter(l => l.type !== 'deckbox');
   for (const [name, q] of Object.entries(have)) {
-    const extra = q - (deck.cards[name] || 0);
+    const extra = q - (wantAll[name] || 0);
     if (extra <= 0) continue;
     const owner = Object.values(S.decks).find(d => d.id !== deck.id && d.cards[name] && S.locs[d.home] && ((S.locs[d.home].cards[name] || 0) < d.cards[name]));
     const dest = owner ? S.locs[owner.home] : (storage.find(l => (l.cards || {})[name]) || storage[0]);
     if (dest) back.push({name, qty:extra, from:deck.home, to:dest.id, toDeck: owner ? owner.name : null});
   }
-  const total = sum(deck.cards), inBox = total - pulls.reduce((a, p) => a + p.qty, 0) - missing.reduce((a, p) => a + p.qty, 0);
+  const inMain = p => deck.cards[p.name] ? Math.min(p.qty, deck.cards[p.name]) : 0;
+  const total = sum(deck.cards), inBox = total - pulls.reduce((a, p) => a + inMain(p), 0) - missing.reduce((a, p) => a + inMain(p), 0);
   return {pulls, missing, back, total, inBox};
 }
 function whereIs(name, exceptId){
@@ -424,7 +432,16 @@ function vDeck(id){
 }
 const TYPES = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'];
 function typeOf(name){ const c = cardOf(name); if (!c) return 'Other'; const front = c.type.split(' // ')[0]; return TYPES.find(t => front.includes(t)) || 'Other'; }
-function deckValue(d){ return Object.entries(d.cards).reduce((a, [n, q]) => a + marketOf(deckCardOf(d, n), ((d.prints || {})[n] || {}).f) * q, 0); }
+// What q copies of a deck card are worth: the copies in the deckbox are priced by their own printing and finish
+// (ManaBox or an import that kept them), any left over by the decklist's printing, else Scryfall's default printing.
+function deckCardPrice(d, n, q){
+  if (q == null) q = d.cards[n] || (d.stickers || {})[n] || 0;
+  const home = S.locs[d.home], own = (home && (home.prints || {})[n]) || []; let left = q, v = 0;
+  for (const x of own) { if (left <= 0) break; const c = (x.id && CARD.get('id:' + x.id)) || (x.s && x.n && CARD.get('sn:' + x.s + '|' + x.n)); if (!c) continue; const k = Math.min(left, x.q || 1), p = marketOf(c, x.f); if (!p) continue; v += p * k; left -= k; }
+  if (left > 0) v += marketOf(deckCardOf(d, n), ((d.prints || {})[n] || {}).f) * left;
+  return v;
+}
+function deckValue(d){ return [...Object.entries(d.cards), ...Object.entries(d.stickers || {})].reduce((a, [n, q]) => a + deckCardPrice(d, n, q), 0); }
 function groupedList(d){
   const g = {};
   for (const n of Object.keys(d.cards)) { const t = n === d.commander ? 'Commander' : typeOf(n); (g[t] = g[t] || []).push(n); }
@@ -472,7 +489,7 @@ function vBoxes(){
   const locs = Object.values(S.locs);
   if (!locs.length && !Object.keys(S.decks).length) return emptyState();
   const total = locs.reduce((a, l) => a + sum(l.cards), 0), val = locs.reduce((a, l) => a + locValue(l), 0);
-  let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value · ' + esc((SOURCES[S.meta.source] || SOURCES.tcgplayer).label.split(' (')[0]) + '</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh</button><a class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" href="#settings" aria-label="Settings">Settings</a></div>' + (S.meta.pricesAt ? '<div class="small mut" style="margin-top:6px">Prices updated ' + new Date(S.meta.pricesAt).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + '</div>' : '') + '</div>';
+  let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value · ' + esc(SOURCES[srcKey()].label.split(' (')[0]) + '</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh</button><a class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" href="#settings" aria-label="Settings">Settings</a></div>' + (S.meta.pricesAt ? '<div class="small mut" style="margin-top:6px">Prices updated ' + new Date(S.meta.pricesAt).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + '</div>' : '') + '</div>';
   h += sortSelect('boxsort', BOX_SORTS, S.meta.boxSort || 'name');
   for (const t of ['binder', 'box', 'deckbox']) {
     const ls = sortLocs(locs.filter(l => l.type === t)); if (!ls.length) continue;
@@ -561,7 +578,7 @@ function render(){
   const v = ROUTES[k] ? () => ROUTES[k](id) : ({decks:vDecks, boxes:vBoxes, find:vFind, labels:vLabels, scan:vScan, deck:()=>vDeck(id), pull:()=>vPull(id), loc:()=>vLoc(id)}[k] || vDecks);
   const ae = document.activeElement, keepId = ae && ae.id && ae.matches('#view input[type=search], #view input[type=text]') ? ae.id : null, keepVal = keepId ? ae.value : '', keepPos = keepId ? ae.selectionStart : 0;
   $('#view').innerHTML = v();
-  const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:'boxes', search:'find'}[k] || k;
+  const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:DESKTOP.matches ? 'settings' : 'boxes', search:'find'}[k] || k;
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const c = $('#confirm');
   if (k === 'pull' && S.decks[id]) {
@@ -592,8 +609,8 @@ function sImport(deck){
     '<div class="btnrow"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">' + (deck ? 'Save list' : 'Import') + '</button></div></form>');
   const read = () => parseList($('#dlist').value, $('#dfmt').value);
   const prev = () => {
-    const p = read(), n = sum(p.cards), sd = sum(p.side), mb = sum(p.maybe), np = Object.values(p.prints).flat().length, fo = Object.values(p.prints).flat().filter(x => x.f).length;
-    $('#dprev').textContent = n ? [n + ' cards', p.commander ? 'commander ' + p.commander : '', sd ? sd + ' sideboard' : '', mb ? mb + ' maybeboard' : '', np ? np + ' with printing' : '', fo ? fo + ' foil' : ''].filter(Boolean).join(' · ') : '';
+    const p = read(), n = sum(p.cards), sd = sum(p.side), mb = sum(p.maybe), st = sum(p.stickers), np = Object.values(p.prints).flat().length, fo = Object.values(p.prints).flat().filter(x => x.f).length;
+    $('#dprev').textContent = n ? [n + ' cards', p.commander ? 'commander ' + p.commander : '', sd ? sd + ' sideboard' : '', mb ? mb + ' maybeboard' : '', st ? st + ' sticker sheet' + (st > 1 ? 's' : '') : '', np ? np + ' with printing' : '', fo ? fo + ' foil' : ''].filter(Boolean).join(' · ') : '';
     if ($('#daddsidew')) $('#daddsidew').hidden = !($('#dadd').checked && sd);
   };
   $('#dlist').addEventListener('input', prev); $('#dfmt').addEventListener('change', prev); if ($('#dadd')) $('#dadd').addEventListener('change', prev); prev();
@@ -610,8 +627,8 @@ function sImport(deck){
     const btn = $('#fimport button.pri'); btn.disabled = true; btn.textContent = 'Importing…';
     let home = $('#dbox').value;
     if (home === '__new') { const l = {kind:'loc', id:uid('l'), type:'deckbox', name:'Deckbox · ' + name, cards:{}}; await put(l); home = l.id; }
-    const dp = {}; for (const [n, arr] of Object.entries(p.prints)) { const x = arr.find(y => y.sec === 'main') || arr[0]; dp[n] = {s:x.s, n:x.n, f:!!x.f}; }
-    const d = deck ? {...deck, name, cards:p.cards, side:p.side, maybe:p.maybe, commander:p.commander || (p.cards[deck.commander] ? deck.commander : null), prints:dp, home} : {kind:'deck', id:uid('d'), name, cards:p.cards, side:p.side, maybe:p.maybe, commander:p.commander, prints:dp, format:p.commander ? 'commander' : (sum(p.cards) >= 98 ? 'commander' : 'modern'), home, made:Date.now()};
+    const dp = {}; for (const [n, arr] of Object.entries(p.prints)) { const x = arr.find(y => y.sec === 'main') || arr.find(y => y.sec === 'stick') || arr[0]; dp[n] = {s:x.s, n:x.n, f:!!x.f}; }
+    const d = deck ? {...deck, name, cards:p.cards, side:p.side, maybe:p.maybe, stickers:p.stickers, commander:p.commander || (p.cards[deck.commander] ? deck.commander : null), prints:dp, home} : {kind:'deck', id:uid('d'), name, cards:p.cards, side:p.side, maybe:p.maybe, stickers:p.stickers, commander:p.commander, prints:dp, format:p.commander ? 'commander' : (sum(p.cards) >= 98 ? 'commander' : 'modern'), home, made:Date.now()};
     if (!deck && $('#dadd') && $('#dadd').checked) await addDeckToCollection(S.locs[home], p, $('#daddside').checked);
     await put(d); close(); location.hash = 'deck-' + d.id; render(); enrich();
   });
