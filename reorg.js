@@ -114,7 +114,7 @@ ROUTES.reorg = () => {
 let reorgDraft = null;
 function reorgSetup(){
   const pool = Object.values(S.locs).filter(l => l.type !== 'deckbox').sort((a, b) => a.name.localeCompare(b.name));
-  if (!reorgDraft) reorgDraft = {ids:pool.map(l => l.id), keys:['color', 'name'], cap:800, brk:true, reuse:false, prefix:'Sorted'};
+  if (!reorgDraft) reorgDraft = {ids:pool.map(l => l.id), keys:['color', 'name'], cap:1000, brk:true, reuse:false, prefix:'Sorted'};
   const d = reorgDraft; d.ids = d.ids.filter(id => S.locs[id]);
   let h = '<div class="note">Pick the boxes to sort and how you want them filed. DeckPull works out how many boxes it takes, then walks you through each box: what to pull and where it goes. Deckboxes are left alone so your decks stay together.</div>';
   if (!pool.length) return h + '<div class="card"><p>Add a storage box or binder first.</p><a class="btn" href="#boxes">Boxes</a></div>';
@@ -140,7 +140,7 @@ document.addEventListener('change', e => {
   if (e.target.classList.contains('rgbox')) d.ids = [...document.querySelectorAll('.rgbox:checked')].map(x => x.value);
   else if (id === 'rgorder') { if (e.target.value) d.keys = REORG_ORDERS[e.target.value].keys.slice(); }
   else if (e.target.classList.contains('rgk')) { const i = +e.target.dataset.i; d.keys = d.keys.slice(0, i); if (e.target.value) d.keys.push(e.target.value); if (!d.keys.length) d.keys = ['name']; }
-  else if (id === 'rgcap') d.cap = Math.max(20, +e.target.value || 800);
+  else if (id === 'rgcap') d.cap = Math.max(20, +e.target.value || 1000);
   else if (id === 'rgbrk') d.brk = e.target.checked;
   else if (id === 'rgreuse') d.reuse = e.target.checked;
   else if (id === 'rgprefix') d.prefix = e.target.value.trim() || 'Sorted';
