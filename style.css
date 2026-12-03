@@ -314,3 +314,20 @@ body.scanning main#view{box-sizing:border-box;height:calc(100dvh - 64px - env(sa
 body:not(.scanning) .scanarea{flex:none}
 body:not(.scanning) .scanwrap .scanbox{height:auto;width:min(100%,420px);aspect-ratio:63/88;max-height:70vh}
 
+.scanwrap .scanbox{aspect-ratio:auto;max-height:none;flex:1;min-height:180px;width:100%}
+.scanslot{min-height:104px;display:flex;flex-direction:column;justify-content:center}
+.scanslot #scanmsg{text-align:center;margin:0}
+.scanslot #scanhit:not(:empty)+#scanmsg{display:none}
+.scanslot .hit{margin:0;padding:10px 12px}
+#scman{position:relative}
+#scman .ac{position:absolute;left:0;right:0;bottom:100%;z-index:5}
+body:not(.scanning) .scanwrap{height:auto}
+body:not(.scanning) .scanwrap .scanbox{aspect-ratio:3/4;max-height:62vh;flex:none}
+.scanslot .hit>.small.mut:last-child{display:none}
+/* card sorter: the pile the current card goes on */
+.soverdict{border-radius:18px;padding:14px 16px;margin-bottom:10px;text-align:center;border:2px solid var(--line);background:var(--card2)}
+.soverdict b{display:block;font:800 26px/1.1 var(--ui);letter-spacing:.02em}
+.soverdict span{display:block;font-size:14px;margin-top:4px}
+.soverdict.p-a{border-color:var(--ok);background:var(--okbg)}
+.soverdict.p-a b{color:var(--ok)}
+.soverdict.p-check{border-color:var(--pull)}

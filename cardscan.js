@@ -22,7 +22,7 @@ ACTIONS.scsaved = () => {
   if (!scanned.length) { close(); return; }
   sheet('<h2>Saved this session</h2><p class="small mut">Each card was saved to its box when you added it.</p><ul class="list">' + scanned.slice().reverse().slice(0, 60).map((x, i) => '<li>' + thumb(x.c, 30) + '<span class="grow">' + esc(x.c.name) + '<span class="small mut" style="display:block">' + esc(x.c.set.toUpperCase() + ' #' + x.c.cn + (x.f ? ' · foil' : '') + ' → ' + (S.locs[x.to] ? S.locs[x.to].name : '')) + '</span></span><button class="btn" style="min-height:34px;padding:0 10px" data-act="scundo" data-i="' + (scanned.length - 1 - i) + '">Undo</button></li>').join('') + '</ul><div class="btnrow"><button class="btn" data-act="close">Close</button></div>');
 };
-function modeBar(){ return '<div class="seg"><button class="' + (scanMode === 'cards' ? 'on' : '') + '" data-act="scmode" data-m="cards">Add cards</button><button class="' + (scanMode === 'labels' ? 'on' : '') + '" data-act="scmode" data-m="labels">Box labels</button></div>'; }
+function modeBar(){ return '<div class="seg"><button class="' + (scanMode === 'cards' ? 'on' : '') + '" data-act="scmode" data-m="cards">Add cards</button><button class="' + (scanMode === 'labels' ? 'on' : '') + '" data-act="scmode" data-m="labels">Box labels</button><button data-go="sorter">Sorter</button></div>'; }
 ACTIONS.scmode = (id, a) => { stopCardScan(); stopScan(); scanMode = a.dataset.m; render(); };
 
 async function getOcr(msg){
