@@ -10,10 +10,13 @@ ROUTES.scan = () => {
   // and the found card sits in a fixed slot under it, above the tab bar.
   const nSaved = scanned.reduce((a, x) => a + x.q, 0);
   return '<div class="scanwrap"><div class="row" style="gap:8px">' + modeBar() + (nSaved ? '<button class="btn" style="min-height:40px;padding:0 12px" data-act="scsaved">' + nSaved + ' saved</button><button class="btn pri" style="min-height:40px;padding:0 14px" data-act="scdone">Done</button>' : '') + '</div>' +
-    '<div class="row" style="gap:8px"><select id="scdest" aria-label="Add scanned cards to" style="flex:1;min-width:0">' + (Object.keys(S.locs).length ? locOptions(scanDest) : '<option value="">Add a box first</option>') + '</select><label class="row small" style="gap:6px"><input type="checkbox" id="scfoil"' + (scanFoil ? ' checked' : '') + '>Foil</label><label class="row small" style="gap:6px"><input type="checkbox" id="scauto"' + (scanAuto ? ' checked' : '') + '>Auto</label></div>' +
-    '<div class="scanbox card-scan"><video id="cam" playsinline muted autoplay></video><div class="cardguide"><i class="tband"></i><i class="bband"></i></div></div>' +
-    '<div class="scanslot"><div id="scanhit">' + (hit && !scanAuto ? hitHtml(hit) : '') + '</div><p id="scanmsg" class="mut small">' + (cardScan ? 'Line the card up with the frame. Tilt it a little if there\'s glare.' : 'Starting camera…') + '</p></div>' +
-    '<form id="scman" style="margin:0"><input type="search" id="scmanq" autocomplete="off" placeholder="Can\'t scan it? Type the name"><div id="scmanres" class="ac"></div></form></div>';
+    '<div class="row" style="gap:8px"><select id="scdest" aria-label="Add scanned cards to" style="flex:1;min-width:0">' + (Object.keys(S.locs).length ? locOptions(scanDest) : '<option value="">Add a box first</option>') + '</select><label class="row small" style="gap:6px"><input type="checkbox" id="scfoil"' + (scanFoil ? ' checked' : '') + '>Foil</label><label class="row small" style="gap:6px"><input type="checkbox" id="scauto"' + (scanAuto ? ' checked' : '') + '>Auto</label><button class="btn" style="min-height:40px;padding:0 12px" data-act="sctype" aria-label="Type a card name">Type</button></div>' +
+    '<div class="scanarea"><div class="scanbox card-scan"><video id="cam" playsinline muted autoplay></video><div class="cardguide"><i class="tband"></i><i class="bband"></i></div><p id="scanmsg">' + (cardScan ? 'Fit the card inside the frame' : 'Starting camera…') + '</p></div></div>' +
+    '<div id="scanhit">' + (hit && !scanAuto ? hitHtml(hit) : '') + '</div></div>';
+};
+ACTIONS.sctype = () => {
+  sheet('<h2>Type the card name</h2><form id="scman" style="margin:0"><input type="search" id="scmanq" autocomplete="off" placeholder="Card name"><div id="scmanres" class="ac" style="position:static"></div></form><div class="btnrow"><button class="btn" data-act="close">Cancel</button></div>');
+  setTimeout(() => { const q = $('#scmanq'); if (q) q.focus(); }, 50);
 };
 ACTIONS.scsaved = () => {
   if (!scanned.length) { close(); return; }
@@ -136,7 +139,7 @@ async function startCardScan(){
     const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:1920}, height:{ideal:1080}, focusMode:'continuous'}, audio:false});
     cardScan.stream = stream; if (cardScan.stop) return stopCardScan();
     const v = $('#cam'); v.srcObject = stream; cardScan.video = v; await v.play();
-    loadNames(); await getOcr(msg); msg('Line the card up with the frame. Tilt it a little if there\'s glare.');
+    loadNames(); await getOcr(msg); msg('Fit the card inside the frame. Tilt it if there\'s glare.');
     const loop = async () => {
       if (!cardScan || cardScan.stop || !$('#cam')) return;
       try {
@@ -212,4 +215,4 @@ document.addEventListener('input', e => {
   scmT = setTimeout(async () => { try { const r = await sf('/cards/autocomplete?q=' + encodeURIComponent(q)); box.innerHTML = (r.data || []).slice(0, 6).map(n => '<button type="button" data-act="scname" data-name="' + esc(n) + '">' + esc(n) + '</button>').join(''); } catch(x) {} }, 180);
 });
 document.addEventListener('submit', e => { if (e.target.id === 'scman') e.preventDefault(); });
-ACTIONS.scname = async (id, a) => { try { const c = await sf('/cards/named?exact=' + encodeURIComponent(a.dataset.name)); $('#scmanres').innerHTML = ''; $('#scmanq').value = ''; if (cardScan) cardScan.lastId = ''; showHit(c); } catch(e) { toast('Could not load that card'); } };
+ACTIONS.scname = async (id, a) => { try { const c = await sf('/cards/named?exact=' + encodeURIComponent(a.dataset.name)); close(); if (cardScan) cardScan.lastId = ''; showHit(c); } catch(e) { toast('Could not load that card'); } };
