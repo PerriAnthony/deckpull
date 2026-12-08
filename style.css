@@ -336,3 +336,7 @@ body:not(.scanning) .scanwrap .scanbox{aspect-ratio:3/4;max-height:62vh;flex:non
 .soverdict.side.s-left{text-align:left}
 .soverdict.side.s-right{text-align:right}
 .soverdict.side span{font-size:16px;margin-top:8px}
+
+.stop.tray{border-left-color:var(--felt)}
+.orgsec{font:700 11.5px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--felt);padding:12px 0 6px;border-top:1px solid var(--line)}
+#orgcard select{flex:1;min-width:0}
