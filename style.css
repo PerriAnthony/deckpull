@@ -331,3 +331,8 @@ body:not(.scanning) .scanwrap .scanbox{aspect-ratio:3/4;max-height:62vh;flex:non
 .soverdict.p-a{border-color:var(--ok);background:var(--okbg)}
 .soverdict.p-a b{color:var(--ok)}
 .soverdict.p-check{border-color:var(--pull)}
+/* which side the card goes to, readable at arm's length */
+.soverdict.side b{font-size:clamp(44px,15vw,84px);line-height:1;letter-spacing:.01em}
+.soverdict.side.s-left{text-align:left}
+.soverdict.side.s-right{text-align:right}
+.soverdict.side span{font-size:16px;margin-top:8px}
