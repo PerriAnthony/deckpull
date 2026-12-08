@@ -3,10 +3,10 @@
    With no sorter connected you place each card under the camera yourself and the screen names the pile.
    With a sorter connected over USB the device feeds and tips the cards. It speaks one JSON object per line:
    {"feeder":true} feeds one card onto the stage, {"route":{"module":1,"direction":"left"|"right"}} tips it off. */
-const SO = Object.assign({mode:'sort', deck:'', box:'', dest:'', foil:false, unread:'keep', hands:true, cam:'', frame:76, swap:false},
+const SO = Object.assign({mode:'sort', deck:'', box:'', dest:'', foil:false, unread:'keep', hands:true, cam:'', frame:76, swap:false, sound:true},
   (() => { try { return JSON.parse(localStorage.getItem('deckpull-sorter') || '{}'); } catch(e) { return {}; } })(),
   {run:null, stream:null, dev:null, cams:[], busy:''});
-const soSave = () => { try { localStorage.setItem('deckpull-sorter', JSON.stringify({mode:SO.mode, deck:SO.deck, box:SO.box, dest:SO.dest, foil:SO.foil, unread:SO.unread, hands:SO.hands, cam:SO.cam, frame:SO.frame, swap:SO.swap})); } catch(e) {} };
+const soSave = () => { try { localStorage.setItem('deckpull-sorter', JSON.stringify({mode:SO.mode, deck:SO.deck, box:SO.box, dest:SO.dest, foil:SO.foil, unread:SO.unread, hands:SO.hands, cam:SO.cam, frame:SO.frame, swap:SO.swap, sound:SO.sound})); } catch(e) {} };
 const soOn = () => (location.hash || '').slice(1).split('-')[0] === 'sorter';
 const soPlural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 // Pile A is the small pile (the cards you want, or the ones to check); pile B is everything else.
@@ -64,7 +64,7 @@ async function soLook(run){
     if (run.mode === 'sort') { const m = soMatch(t.title, run.names); if (m) return {res:m, blank:false}; continue; }
     if (title.length < 4 && !pb) continue;
     const key = title.toLowerCase() + '|' + JSON.stringify(pb);
-    if (!run.seen.has(key)) { let raw = null; try { raw = await identify(t.title, t.bottom); } catch(e) {} run.seen.set(key, raw ? (cacheCards([raw]), slim(raw)) : null); }
+    if (!run.seen.has(key)) { let raw = null; try { raw = await identify(t.title, t.bottom); } catch(e) {} let c = null; if (raw) { c = slim(raw); c.guess = !!raw._guess; delete raw._guess; cacheCards([raw]); } run.seen.set(key, c); }
     const c = run.seen.get(key); if (c) return {res:{name:c.name, card:c}, blank:false};
   }
   return {res:null, blank};
@@ -82,7 +82,7 @@ async function soCamOn(){
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera');
     // iPhone Safari allows one live camera stream, so close the card and label scanners first
     if (typeof stopCardScan === 'function') stopCardScan(); if (typeof stopScan === 'function') stopScan();
-    const size = {width:{ideal:1920}, height:{ideal:1080}};
+    const size = {width:{ideal:3840}, height:{ideal:2160}};
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({video:SO.cam ? {deviceId:{exact:SO.cam}, ...size} : {facingMode:'environment', ...size}, audio:false}); }
     catch(e) { if (!SO.cam) throw e; SO.cam = ''; stream = await navigator.mediaDevices.getUserMedia({video:size, audio:false}); }
@@ -136,6 +136,19 @@ class SoSerial {
   async close(){ this.closed = true; try { await this.reader.cancel(); } catch(e) {} try { await this.port.close(); } catch(e) {} }
 }
 const soDir = pile => (pile === 'a') !== !!SO.swap ? 'left' : 'right';
+// A tone per side, so the screen need not be watched: one low note for left, two high notes for right, a buzz for unread.
+// Browsers only allow sound after a tap, so the context is made by the Start, Resume and Read buttons.
+let soAudio = null;
+function soSoundOn(){ if (!SO.sound) return; try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; soAudio = soAudio || new A(); if (soAudio.state === 'suspended') soAudio.resume(); } catch(e) {} }
+function soTone(freq, at, len, type){
+  const o = soAudio.createOscillator(), g = soAudio.createGain(), t = soAudio.currentTime + at;
+  o.type = type || 'sine'; o.frequency.value = freq; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+  o.connect(g); g.connect(soAudio.destination); o.start(t); o.stop(t + len + .02);
+}
+function soBeep(e){
+  if (!SO.sound || !soAudio) return;
+  try { if (e.unread) soTone(150, 0, .32, 'sawtooth'); else if (soDir(e.pile) === 'left') soTone(330, 0, .22); else { soTone(880, 0, .1); soTone(880, .15, .1); } } catch(x) {}
+}
 const soAsk = (o, ms) => SO.dev.cmd(o, ms).catch(e => ({error:String(e.message || e)}));
 
 /* ---------- a run ---------- */
@@ -167,6 +180,7 @@ async function soDecide(run, res){
   }
   run.log.push(e); run.verdict = e;
   if (navigator.vibrate) navigator.vibrate(e.pile === 'a' ? [40, 40, 40] : 25);
+  soBeep(e);
   soPaint(run); return e;
 }
 function soFinish(run, why){ run.state = 'done'; run.why = why || ''; run.stop = true; soCamOff(); if (soOn()) render(); }
@@ -280,12 +294,13 @@ function soStatusHtml(run){
 }
 function soVerdictHtml(run){
   const e = run.verdict; if (!e) return '<div class="soverdict"><b>Ready</b><span>' + (SO.dev ? 'The sorter feeds the cards.' : 'Place the first card in the frame.') + '</span></div>';
-  return '<div class="soverdict ' + (e.pile === 'b' ? 'p-b' : e.unread ? 'p-check' : 'p-a') + '"><b>' + esc(SO_PILES[run.mode][e.pile]) + '</b><span>' + (e.unread ? 'Could not read this card' : esc(e.name)) + '</span></div>';
+  const left = soDir(e.pile) === 'left';
+  return '<div class="soverdict side ' + (left ? 's-left ' : 's-right ') + (e.pile === 'b' ? 'p-b' : e.unread ? 'p-check' : 'p-a') + '"><b>' + (left ? '◀ LEFT' : 'RIGHT ▶') + '</b><span><strong>' + esc(SO_PILES[run.mode][e.pile]) + '</strong> · ' + (e.unread ? 'Could not read this card' : esc(e.name)) + '</span></div>';
 }
 function soLogHtml(run){
   if (!run.log.length) return '';
   return '<div class="sec">Cards so far (' + run.log.length + ')</div><div class="card"><ul class="list">' + run.log.map((e, i) => ({e, i})).reverse().slice(0, 30).map(({e, i}) =>
-    '<li' + (e.undone ? ' style="opacity:.45"' : '') + '>' + (e.unread ? '' : thumb(e.card || cardOf(e.name), 30)) + '<span class="grow">' + (e.unread ? 'Unreadable card' : esc(e.name)) + '<span class="small mut" style="display:block">' + esc(e.undone ? 'Undone' : SO_PILES[run.mode][e.pile] + ' pile' + (e.card ? ' · ' + e.card.set.toUpperCase() + ' #' + e.card.cn + (e.saved && e.saved.f ? ' · foil' : '') : '')) + '</span></span>' +
+    '<li' + (e.undone ? ' style="opacity:.45"' : '') + '>' + (e.unread ? '' : thumb(e.card || cardOf(e.name), 30)) + '<span class="grow">' + (e.unread ? 'Unreadable card' : esc(e.name)) + '<span class="small mut" style="display:block">' + esc(e.undone ? 'Undone' : SO_PILES[run.mode][e.pile] + ' pile' + (e.card ? ' · ' + e.card.set.toUpperCase() + ' #' + e.card.cn + (e.saved && e.saved.f ? ' · foil' : '') + (e.card.guess ? ' · printing guessed from the name' : '') : '')) + '</span></span>' +
     (!e.undone && (e.kept || e.saved) ? '<button class="btn" style="min-height:34px;padding:0 10px" data-act="soundo" data-i="' + i + '">Undo</button>' : '') + '</li>').join('') + '</ul></div>';
 }
 function soRunHtml(run){
@@ -296,7 +311,9 @@ function soRunHtml(run){
     '<div class="btnrow" style="margin-top:0">' + (paused ? '<button class="btn pri" data-act="soresume">Resume</button>' : SO.dev ? '<button class="btn" data-act="sopause">Pause</button>' : '<button class="btn pri" data-act="soread">Read this card</button><button class="btn" data-act="sounreadable">Can\'t be read</button>') + '<button class="btn" data-act="sofinish">Finish</button></div>' +
     (SO.dev ? '' : '<label class="row small" style="gap:8px;margin-top:10px"><input type="checkbox" id="sohands"' + (SO.hands ? ' checked' : '') + '>Read each new card by itself. Untick to read only when you press the button or the space bar.</label>') +
     '<details class="card" style="margin-top:12px;padding:10px 14px"><summary class="small"><b>Camera setup</b></summary><label class="f" for="socamsel">Camera</label><select id="socamsel">' + soCamOptions() + '</select>' +
-    '<label class="f" for="soframe">Frame size. Make the outline match the edges of the card.</label><input type="range" id="soframe" min="30" max="96" value="' + SO.frame + '" style="width:100%"></details>' +
+    '<label class="f" for="soframe">Frame size. Make the outline match the edges of the card.</label><input type="range" id="soframe" min="30" max="96" value="' + SO.frame + '" style="width:100%">' +
+    '<label class="row small" style="gap:8px;margin-top:10px"><input type="checkbox" id="soswap"' + (SO.swap ? ' checked' : '') + '>Swap left and right</label>' +
+    '<label class="row small" style="gap:8px;margin-top:8px"><input type="checkbox" id="sosound"' + (SO.sound ? ' checked' : '') + '>Play a sound for each side (one low note for left, two high notes for right)</label></details>' +
     '<div id="solog">' + soLogHtml(run) + '</div>';
 }
 function soPaint(run){
@@ -325,11 +342,11 @@ function soDoneHtml(run){
 
 /* ---------- actions ---------- */
 ACTIONS.somode = (id, a) => { SO.mode = a.dataset.m; soSave(); render(); };
-ACTIONS.sostart = () => { const run = soNewRun(); if (!run) { toast('Choose what to sort first'); return; } SO.run = run; soSave(); render(); };
-ACTIONS.soread = () => { if (SO.run) SO.run.force = true; };
+ACTIONS.sostart = () => { const run = soNewRun(); if (!run) { toast('Choose what to sort first'); return; } SO.run = run; soSave(); soSoundOn(); render(); };
+ACTIONS.soread = () => { soSoundOn(); if (SO.run) SO.run.force = true; };
 ACTIONS.sounreadable = async () => { const run = SO.run; if (!run || run.state === 'done') return; await soDecide(run, null); run.lastKey = ''; run.pend = ''; run.sawBlank = false; };
 ACTIONS.sopause = () => { const run = SO.run; if (run && run.state !== 'done') { run.state = 'paused'; soMsg('Paused after this card.'); render(); } };
-ACTIONS.soresume = () => { const run = SO.run; if (run && run.state === 'paused') { run.state = 'waiting'; soMsg(''); render(); } };
+ACTIONS.soresume = () => { const run = SO.run; if (run && run.state === 'paused') { run.state = 'waiting'; soSoundOn(); soMsg(''); render(); } };
 ACTIONS.sofinish = () => { if (SO.run) soFinish(SO.run, ''); };
 ACTIONS.sodiscard = () => { if (SO.run) SO.run.stop = true; SO.run = null; soCamOff(); render(); };
 ACTIONS.soclear = () => { SO.run = null; };
@@ -373,7 +390,8 @@ document.addEventListener('change', e => {
   if (map[t.id]) { SO[map[t.id]] = t.value; soSave(); if (!SO.run) render(); }
   else if (t.id === 'sofoil') { SO.foil = t.checked; soSave(); }
   else if (t.id === 'sohands') { SO.hands = t.checked; soSave(); }
-  else if (t.id === 'soswap') { SO.swap = t.checked; soSave(); }
+  else if (t.id === 'soswap') { SO.swap = t.checked; soSave(); if (SO.run && SO.run.state !== 'done') soPaint(SO.run); }
+  else if (t.id === 'sosound') { SO.sound = t.checked; soSave(); soSoundOn(); }
   else if (t.id === 'socamsel') { SO.cam = t.value; soSave(); soCamOff(); soCamOn(); }
 });
 document.addEventListener('input', e => {

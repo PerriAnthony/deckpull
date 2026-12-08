@@ -8,7 +8,7 @@ const ROUTES = {}, ACTIONS = {};
 const DESKTOP = matchMedia('(min-width:1000px) and (pointer:fine)');   // computers: no camera scanning
 const TYPE_NAME = {box:'Storage box', binder:'Binder', deckbox:'Deckbox'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const APP_VERSION = 32;   // keep equal to the number in sw.js CACHE, shown in Settings
+const APP_VERSION = 33;   // keep equal to the number in sw.js CACHE, shown in Settings
 const uid = p => p + Math.random().toString(36).slice(2, 8);
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const $ = s => document.querySelector(s);
