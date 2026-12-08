@@ -11,6 +11,7 @@ A phone-first web app for the physical side of a Magic: The Gathering collection
 - Prices from TCGplayer, Cardmarket or Cardhoarder (via Scryfall), shown in USD, CAD, EUR, GBP or AUD.
 - Card scanner: reads the set code and number (or the name) off a card with the camera, using Tesseract.js on the phone.
 - Card photos, types, mana costs and market prices come from the [Scryfall API](https://scryfall.com/docs/api) and are cached on the phone.
+- Card sorter (`#sorter`): pull a deck's cards out of a box, or scan a pile of cards into a box, one card at a time under a fixed camera. Works by hand with no hardware, or drives a keep/return sorter over USB (Web Serial, Chrome or Edge on a computer) using one JSON command per line: `{"feeder":true}` and `{"route":{"module":1,"direction":"left"}}`.
 - Each box gets a QR label. Scan it in the app (Scan tab) or with the phone camera to open that box; a deckbox shows what its deck is missing.
 
 ## Running it
