@@ -15,6 +15,9 @@ A phone-first web app for the physical side of a Magic: The Gathering collection
 - Game night (`#night`): pick several decks and get one walk through your boxes. No chosen deck gives up a card another needs, and cards the decks fight over are flagged.
 - Box order (Settings): say how your boxes are organized (colour, letter, set, type, rarity). Pull lists go through each storage box in that order with section headers and tell you when a section is done.
 - Card sorter (`#sorter`): pull a deck's cards out of a box, or scan a pile of cards into a box, one card at a time under a fixed camera. Works by hand with no hardware, or drives a keep/return sorter over USB (Web Serial, Chrome or Edge on a computer) using one JSON command per line: `{"feeder":true}` and `{"route":{"module":1,"direction":"left"}}`.
+- Changing a deck's list shows what came in and out and the swaps that make the deckbox match; confirm them and every box updates.
+- Works offline: the app opens from the saved copy at once and refreshes in the background. Card details are re-read weekly when prices come from Card Kingdom.
+- 3D printed labels: any box can download a raised QR tile as an STL (25 to 60 mm) for a two-colour print.
 - Each box gets a QR label. Scan it in the app (Scan tab) or with the phone camera to open that box; a deckbox shows what its deck is missing.
 
 ## Running it

@@ -58,7 +58,9 @@ ROUTES.deck = id => {
     const extra = (p.missing.length ? '<div class="btnrow"><button class="btn" data-act="wantmissing" data-id="' + esc(id) + '">Add missing cards to wishlist</button></div>' : '');
     const mox = '<div class="card" style="margin-top:14px"><b>Moxfield</b>' + (d.moxfield ? '<div class="btnrow"><a class="btn" target="_blank" rel="noopener" href="' + esc(d.moxfield) + '">Open on Moxfield</a><button class="btn" data-act="moxpush" data-id="' + esc(id) + '">Copy list for Moxfield</button></div>' : '<p class="small mut" style="margin:4px 0 0">Paste your Moxfield deck link to keep the two together.</p>') +
       '<input type="text" id="moxurl" data-id="' + esc(id) + '" value="' + esc(d.moxfield || '') + '" placeholder="https://moxfield.com/decks/…" autocomplete="off" style="margin-top:8px"></div>';
-    return deckTabs(d, t) + h.replace(/<details class="card" style="margin-top:14px"><summary>Full list[\s\S]*?<\/details>/, '') + extra + mox;
+    const last = (d.log || []).slice(-1)[0], swaps = p.pulls.reduce((a, x) => a + x.qty, 0) + p.back.reduce((a, x) => a + x.qty, 0);
+    const changed = d.edited && (!last || last.at < d.edited) && swaps ? '<div class="note swapnote"><b>You changed this list.</b> ' + swaps + ' card' + (swaps === 1 ? '' : 's') + ' to swap so the deckbox matches it. <a class="btn pri" href="#pull-' + esc(id) + '">Swap them now</a></div>' : '';
+    return deckTabs(d, t) + changed + h.replace(/<details class="card" style="margin-top:14px"><summary>Full list[\s\S]*?<\/details>/, '') + extra + mox;
   }
   header(d.name, 'decks');
   return deckTabs(d, t) + (t === 'list' ? deckList(d) : t === 'ideas' ? deckIdeas(d) : t === 'stats' ? deckStats(d) : deckTest(d));
@@ -146,6 +148,7 @@ async function deckQty(id, name, sec, delta){
   const n = Math.max(0, (d[sec][name] || 0) + delta);
   if (n) d[sec][name] = n; else delete d[sec][name];
   if (sec === 'cards' && !n && d.commander === name) d.commander = null;
+  if (sec === 'cards') d.edited = Date.now();
   await put(d); render();
 }
 ACTIONS.dtab = (id, a) => { deckTab[id] = a.dataset.tab; render(); };

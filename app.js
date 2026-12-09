@@ -8,7 +8,7 @@ const ROUTES = {}, ACTIONS = {};
 const DESKTOP = matchMedia('(min-width:1000px) and (pointer:fine)');   // computers: no camera scanning
 const TYPE_NAME = {box:'Storage box', binder:'Binder', deckbox:'Deckbox'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const APP_VERSION = 34;   // keep equal to the number in sw.js CACHE, shown in Settings
+const APP_VERSION = 35;   // keep equal to the number in sw.js CACHE, shown in Settings
 const uid = p => p + Math.random().toString(36).slice(2, 8);
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const $ = s => document.querySelector(s);
@@ -62,6 +62,9 @@ async function boot(){
 const SF = 'https://api.scryfall.com';
 const CARD = new Map();          // 'id:<scryfall id>' or 'n:<lowercase name>' -> slim card
 const DAY = 864e5;
+// Card details barely change. With Card Kingdom prices (from our own daily file) a card is re-read from Scryfall weekly;
+// with a Scryfall price source it is re-read daily so its price stays current. Refresh prices now still forces it.
+const cardMaxAge = () => srcKey() === 'cardkingdom' ? 7 * DAY : DAY;
 let sfLast = 0, sfBusy = '', sfFail = false, sfErr = '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function sf(path, body){
@@ -154,7 +157,7 @@ async function linkPrintings(idents){
 async function enrich(force){
   if (sfBusy) return;
   const ids = new Set(), names = new Set();
-  const want = (name, id) => { const c = cardOf(name, id); const stale = !c || c.v !== 2 || (force && Date.now() - c.ts > 6e5) || Date.now() - c.ts > DAY; if (!stale) return; if (id && /^[0-9a-f-]{36}$/i.test(id)) ids.add(id); else names.add(name); };
+  const want = (name, id) => { const c = cardOf(name, id); const stale = !c || c.v !== 2 || (force && Date.now() - c.ts > 6e5) || Date.now() - c.ts > cardMaxAge(); if (!stale) return; if (id && /^[0-9a-f-]{36}$/i.test(id)) ids.add(id); else names.add(name); };
   const setnums = new Map();   // printings known by set and number but not yet tied to a Scryfall card
   for (const l of Object.values(S.locs)) for (const n of Object.keys(l.cards)) { const pr = (l.prints || {})[n]; if (pr && pr.length) pr.forEach(x => { if (!x.id && x.s && x.n) setnums.set(x.s + '|' + x.n, {set:x.s, collector_number:String(x.n)}); else want(n, x.id); }); else want(n); }
   if (setnums.size) await linkPrintings([...setnums.values()]);
@@ -215,7 +218,7 @@ async function renameCard(from, to){
   if (mv(S.want.cards)) await put(S.want);
   if (S.meta.tags && from in S.meta.tags) { S.meta.tags[to] = [...new Set([...(S.meta.tags[to] || []), ...S.meta.tags[from]])]; delete S.meta.tags[from]; await put(S.meta); }
 }
-function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Some card data missing' : Sync.on() ? Sync.badge() : 'On this phone'); }
+function syncLabel(){ const el = $('#hdr .sync'); if (el) el.textContent = sfBusy || (sfFail ? 'Card data missing' : Sync.on() ? Sync.badge() : 'On this phone'); }
 const thumb = (c, w) => c && c.small ? '<img class="thumb" loading="lazy" alt="" data-cid="' + esc(c.id) + '" src="' + esc(c.small) + '" width="' + (w || 36) + '">' : '<span class="thumb ph" style="width:' + (w || 36) + 'px"></span>';
 const CURSYM = {USD:'$', CAD:'CA$', EUR:'€', GBP:'£', AUD:'A$', JPY:'¥', TIX:''};
 const usd = v => { const cur = curNow(); const n = (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}); return cur === 'TIX' ? n + ' tix' : (CURSYM[cur] || cur + ' ') + n; };
@@ -361,7 +364,7 @@ let route = '', picks = {}, lastUndo = null;
 function toast(msg){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
 function header(title, back){
   $('#hdr').innerHTML = (back ? '<button class="back" aria-label="Back" data-go="' + esc(back) + '">‹</button>' : '') + '<h1></h1>' + '<span class="sync"></span>';
-  $('#hdr h1').textContent = title; syncLabel();
+  $('#hdr h1').textContent = title; $('#hdr').classList.toggle('long', title.length > 13); syncLabel();
 }
 function artOf(name){ const c = name && cardOf(name); return c && c.normal ? c.normal.replace('/normal/', '/art_crop/') : ''; }
 const artStyle = name => { const a = artOf(name); return a ? ' style="--art:url(&quot;' + esc(a) + '&quot;)"' : ''; };
@@ -430,7 +433,7 @@ function vDeck(id){
     h += '<div class="sec">Out of the deckbox right now</div><div class="card"><ul class="list">' + [...p.pulls].sort((a, b) => S.locs[a.from].name.localeCompare(S.locs[b.from].name)).map(x => '<li>' + thumb(cardOf(x.name)) + '<span class="qty">' + x.qty + '×</span><span class="grow">' + esc(x.name) + '</span><span class="where">' + esc(S.locs[x.from].name) + (x.borrow ? '<br>borrowed' : '') + '</span></li>').join('') + '</ul></div>';
   }
   h += '<details class="card" style="margin-top:14px"><summary>Full list · ' + p.total + ' cards</summary>' + groupedList(d) + '</details>';
-  h += '<div class="btnrow"><a class="btn" href="#loc-' + esc(d.home) + '">Open deckbox</a><button class="btn" data-act="editdeck" data-id="' + esc(d.id) + '">Update list</button><button class="btn" data-act="deldeck" data-id="' + esc(d.id) + '">Delete deck</button></div>';
+  h += '<div class="btnrow"><a class="btn" href="#loc-' + esc(d.home) + '">Open deckbox</a><button class="btn" data-act="editdeck" data-id="' + esc(d.id) + '">Update list</button></div><details class="danger"><summary>More</summary><button class="btn" data-act="deldeck" data-id="' + esc(d.id) + '">Delete this deck</button></details>';
   return h;
 }
 const TYPES = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'];
@@ -459,7 +462,7 @@ function vPull(id){
   p.pulls.forEach((x, i) => { const k = x.from; (groups[k] = groups[k] || []).push({...x, key:'p' + i + x.name}); });
   const stops = Object.keys(groups).sort((a, b) => (S.locs[a].type === 'deckbox') - (S.locs[b].type === 'deckbox') || !!S.locs[b].tray - !!S.locs[a].tray);
   const pu = p.pulls.reduce((a,x)=>a+x.qty,0);
-  let h = '<p style="margin:0 0 14px"><b>' + esc(d.name) + '</b><br><span class="mut">Walk to ' + (stops.length + (p.back.length ? 1 : 0)) + ' place' + (stops.length + (p.back.length ? 1 : 0) === 1 ? '' : 's') + ', tick each card as it goes in, then confirm.</span></p>' + (p.pulls.length || p.back.length ? '<button class="btn" style="margin-bottom:12px" data-act="tickall" data-id="' + esc(id) + '">Tick everything</button>' : '');
+  let h = '<p style="margin:0 0 14px"><b>' + esc(d.name) + '</b><br><span class="mut">Walk to ' + (stops.length + (p.back.length ? 1 : 0)) + ' place' + (stops.length + (p.back.length ? 1 : 0) === 1 ? '' : 's') + ', tick each card as it goes in, then confirm.</span></p>';
   if (p.pulls.some(x => S.locs[x.from].type !== 'deckbox')) h += orgNudge();
   if (!p.pulls.length && !p.back.length) h += '<div class="note"><b>Nothing to pull.</b> ' + (p.missing.length ? 'Only cards you don\'t own are missing.' : 'The deck is complete.') + '</div>';
   stops.forEach((lid, si) => {
@@ -477,6 +480,7 @@ function vPull(id){
     h += '<div class="card stop miss"><div class="stophead"><span class="ico" style="color:var(--miss)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16v1"/></svg></span><h3>Not in your collection</h3></div><div class="small mut">Proxy, buy, or swap these out of the list.</div><ul class="list" style="margin-top:6px">' +
       p.missing.map(m => '<li><span class="qty">' + m.qty + '×</span><span class="grow">' + esc(m.name) + '</span></li>').join('') + '</ul></div>';
   }
+  if (p.pulls.length || p.back.length) h += '<button class="btn" style="margin-top:6px" data-act="tickall" data-id="' + esc(id) + '">Tick everything left</button>';
   return h;
 }
 function confirmBtn(id){
@@ -501,7 +505,7 @@ function vBoxes(){
     h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + ({binder:'Binders', box:'Storage boxes', deckbox:'Deckboxes'})[t] + ' (' + ls.length + ')</div>' + '</div>';
     h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap loctile k-' + l.type + '" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + (l.tray ? ' · <b>Staples tray</b>' : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
-  h += '<div class="btnrow actions"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a><a class="btn" href="#reorg">' + (S.meta.reorg ? 'Continue reorganizing' : 'Reorganize collection') + '</a></div>';
+  h += '<div class="btnrow actions"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">ManaBox import</button><a class="btn" href="#labels">QR labels</a><a class="btn" href="#reorg">' + (S.meta.reorg ? 'Continue reorganizing' : 'Reorganize collection') + '</a></div>';
   h += '<details style="margin-top:24px"><summary class="small mut">Backup and reset</summary><p class="small mut">' + (Sync.on() ? 'Your collection syncs to your account. A backup file is still a good idea now and then.' : 'Your collection is saved on this phone only. Save a backup file now and then, and use it to move to another device.') + '</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div><div class="btnrow"><button class="btn" data-act="wipe">Clear everything</button></div></details>';
   return h;
 }
@@ -512,9 +516,9 @@ function vLoc(id){
   let h = '<div class="btnrow" style="margin:0 0 12px"><button class="btn pri" data-act="addcards" data-id="' + esc(id) + '">Add cards</button><button class="btn" data-act="rename" data-id="' + esc(id) + '">Settings</button>' + (ACTIONS.sointake && !dk ? '<button class="btn" data-act="sointake" data-id="' + esc(id) + '">Scan in with the sorter</button>' : '') + '</div>';
   if (dk) {
     const p = plan(dk);
-    h += '<a class="tap" href="#deck-' + esc(dk.id) + '" style="border-left:6px solid ' + (p.pulls.length || p.missing.length ? 'var(--pull)' : 'var(--ok)') + '"><div class="small mut">This deckbox holds</div><div class="deckname">' + esc(dk.name) + '</div><div style="margin-top:6px">' + statusPill(p) + '</div>' + meter(p) + '</a>';
+    h += '<a class="tap" href="#deck-' + esc(dk.id) + '" style="border-left:6px solid ' + (p.pulls.length || p.missing.length ? 'var(--pull)' : 'var(--ok)') + '"><div class="small mut">This deckbox holds</div><div class="deckname">' + esc(dk.name) + '</div><div style="margin-top:6px">' + statusPill(p) + '</div>' + meter(p) + '</a>' + deckboxPanel(dk);
   }
-  h += '<div class="card row"><div class="qr" style="width:96px">' + qrSvg(linkFor(id), 3) + '</div><div class="grow"><b>' + TYPE_NAME[l.type] + '</b><div class="small mut">' + sum(l.cards) + ' cards · ' + Object.keys(l.cards).length + ' different' + (locValue(l) ? ' · worth ' + usd(locValue(l)) : '') + (paid(l) ? ' · paid ' + paid(l) : '') + '</div><div class="small mut">Scan this label with your phone camera to open this page.</div></div></div>';
+  h += '<div class="card row"><div class="qr" style="width:96px">' + qrSvg(linkFor(id), 3) + '</div><div class="grow"><b>' + TYPE_NAME[l.type] + '</b><div class="small mut">' + sum(l.cards) + ' cards · ' + Object.keys(l.cards).length + ' different' + (locValue(l) ? ' · worth ' + usd(locValue(l)) : '') + (paid(l) ? ' · paid ' + paid(l) : '') + '</div><div class="small mut">Scan this label with your phone camera to open this page.</div><button class="btn" style="min-height:34px;margin-top:8px" data-act="label3d" data-id="' + esc(id) + '">3D printed label</button></div></div>';
   if (l.tray && l.type !== 'deckbox') h += trayPanel(l);
   h += '<div class="row" style="gap:8px"><input type="search" id="locq" autocomplete="off" autocorrect="off" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards" style="flex:1">' + sortSelect('cardsort', CARD_SORTS, S.meta.cardSort || 'name') + '</div>';
   h += '<div class="card" style="margin-top:10px"><ul class="list" id="loclist">' + locRows(l, '') + '</ul></div>';
@@ -566,7 +570,7 @@ function vLabels(){
   if (!locs.length) return '<div class="note">Add a box first, then its label appears here.</div>';
   let h = '<p class="mut" style="margin:0 0 14px">Stick or print one on each box and deckbox. Scanning it with the phone camera opens that box here, and a deckbox shows what its deck is missing.</p>';
   h += '<div class="labels">' + locs.map(l => '<a class="label" href="#loc-' + esc(l.id) + '"><span class="qr">' + qrSvg(linkFor(l.id), 4) + '</span><b>' + esc(l.name) + '</b><span class="small mut">' + TYPE_NAME[l.type] + '</span></a>').join('') + '</div>';
-  h += '<div class="btnrow"><button class="btn pri" data-act="dlabels">Save label sheet (SVG)</button></div><p class="small mut">The SVG works for sticker printing or as an inlay for a 3D printed box lid.</p>';
+  h += '<div class="btnrow"><button class="btn pri" data-act="dlabels">Save label sheet (SVG)</button></div><p class="small mut">The SVG works for sticker printing or as an inlay for a 3D printed box lid. For a raised two-colour label you can print, open a box and tap <b>3D printed label</b>.</p>';
   return h;
 }
 function notFound(){ header('Not found', 'decks'); return '<div class="note">That box or deck isn\'t in your collection. It may have been deleted.</div>'; }
@@ -593,6 +597,7 @@ function render(){
     c.hidden = !total && !lastUndo;
     c.innerHTML = total ? confirmBtn(id) : (lastUndo ? '<button class="btn wide" data-act="undo">Undo last swap</button>' : '');
   } else if (ROUTES[k] && ROUTES[k].bar) { const b = ROUTES[k].bar(id); c.hidden = !b && !lastUndo; c.innerHTML = b || (lastUndo ? '<button class="btn wide" data-act="nightundo">Undo last swap</button>' : ''); } else c.hidden = true;
+  pullProgress();
   if (keepId) { const f = document.getElementById(keepId); if (f) { f.value = keepVal; f.focus(); try { f.setSelectionRange(keepPos, keepPos); } catch(x) {} } }
 }
 
@@ -637,7 +642,9 @@ function sImport(deck){
     const dp = {}; for (const [n, arr] of Object.entries(p.prints)) { const x = arr.find(y => y.sec === 'main') || arr.find(y => y.sec === 'stick') || arr[0]; dp[n] = {s:x.s, n:x.n, f:!!x.f}; }
     const d = deck ? {...deck, name, cards:p.cards, side:p.side, maybe:p.maybe, stickers:p.stickers, commander:p.commander || (p.cards[deck.commander] ? deck.commander : null), prints:dp, home} : {kind:'deck', id:uid('d'), name, cards:p.cards, side:p.side, maybe:p.maybe, stickers:p.stickers, commander:p.commander, prints:dp, format:p.commander ? 'commander' : (sum(p.cards) >= 98 ? 'commander' : 'modern'), home, made:Date.now()};
     if (!deck && $('#dadd') && $('#dadd').checked) await addDeckToCollection(S.locs[home], p, $('#daddside').checked);
+    const before = deck ? {...deck.cards} : null; if (deck && JSON.stringify(before) !== JSON.stringify(d.cards)) d.edited = Date.now();
     await put(d); close(); location.hash = 'deck-' + d.id; render(); enrich();
+    if (before) swapSheet(d, before);
   });
 }
 // Put an imported list's cards into a box, with printings looked up on Scryfall where the list names a set.
@@ -908,7 +915,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'restore' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; return; }
   const k = e.target.dataset && e.target.dataset.pick; if (k === undefined) return;
-  picks[k] = e.target.checked; e.target.closest('.chk').classList.toggle('done', e.target.checked);
+  picks[k] = e.target.checked; e.target.closest('.chk').classList.toggle('done', e.target.checked); pullProgress();
   $('#confirm').innerHTML = route.startsWith('night') ? nightBar() : confirmBtn(route.slice(5));
 });
 document.addEventListener('input', e => {
