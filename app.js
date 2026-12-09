@@ -8,7 +8,7 @@ const ROUTES = {}, ACTIONS = {};
 const DESKTOP = matchMedia('(min-width:1000px) and (pointer:fine)');   // computers: no camera scanning
 const TYPE_NAME = {box:'Storage box', binder:'Binder', deckbox:'Deckbox'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const APP_VERSION = 33;   // keep equal to the number in sw.js CACHE, shown in Settings
+const APP_VERSION = 34;   // keep equal to the number in sw.js CACHE, shown in Settings
 const uid = p => p + Math.random().toString(36).slice(2, 8);
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const $ = s => document.querySelector(s);
@@ -298,7 +298,7 @@ function plan(deck){
   const have = home.cards || {};
   const pulls = [], missing = [], back = [];
   const others = Object.values(S.locs).filter(l => l.id !== deck.home)
-    .sort((a, b) => (a.type === 'deckbox') - (b.type === 'deckbox') || a.name.localeCompare(b.name));
+    .sort((a, b) => (a.type === 'deckbox') - (b.type === 'deckbox') || !!b.tray - !!a.tray || a.name.localeCompare(b.name));
   const wantAll = {...(deck.stickers || {}), ...deck.cards};   // sticker sheets travel in the deckbox too
   for (const [name, q] of Object.entries(wantAll)) {
     let need = q - (have[name] || 0);
@@ -314,7 +314,7 @@ function plan(deck){
     const extra = q - (wantAll[name] || 0);
     if (extra <= 0) continue;
     const owner = Object.values(S.decks).find(d => d.id !== deck.id && d.cards[name] && S.locs[d.home] && ((S.locs[d.home].cards[name] || 0) < d.cards[name]));
-    const dest = owner ? S.locs[owner.home] : (storage.find(l => (l.cards || {})[name]) || storage[0]);
+    const tray = storage.find(l => l.tray), dest = owner ? S.locs[owner.home] : (tray && isStaple(name) ? tray : storage.find(l => (l.cards || {})[name]) || storage[0]);
     if (dest) back.push({name, qty:extra, from:deck.home, to:dest.id, toDeck: owner ? owner.name : null});
   }
   const inMain = p => deck.cards[p.name] ? Math.min(p.qty, deck.cards[p.name]) : 0;
@@ -405,7 +405,7 @@ function vDecks(){
     const p = plan(d);
     h += '<a class="tap decktile' + (artOf(deckArt(d)) ? ' hasart' : '') + '" href="#deck-' + esc(d.id) + '"' + artStyle(deckArt(d)) + '><div class="art"><span class="mana">' + ciPips(d.commander || deckArt(d)) + '</span></div><div class="body"><div class="deckname">' + esc(d.name) + '</div><div class="small mut">' + esc(d.commander || 'No commander set') + '</div><div class="row" style="margin-top:10px"><div class="grow">' + statusPill(p) + '</div><span class="small mut">' + p.inBox + '/' + p.total + ' in box</span></div>' + meter(p) + '</div></a>';
   }
-  h += '<div class="btnrow actions"><button class="btn pri" data-act="import">Import a decklist</button><button class="btn" data-act="newdeck">New empty deck</button><a class="btn" href="#want">Wishlist (' + sum(S.want.cards) + ')</a></div>';
+  h += '<div class="btnrow actions"><button class="btn pri" data-act="import">Import a decklist</button><button class="btn" data-act="newdeck">New empty deck</button>' + (decks.length > 1 ? '<a class="btn" href="#night">Game night</a>' : '') + '<a class="btn" href="#want">Wishlist (' + sum(S.want.cards) + ')</a></div>';
   if (!decks.length) h = '<div class="note">You have boxes but no decks yet. Paste a Moxfield list to add one.</div>' + h;
   return h;
 }
@@ -457,16 +457,17 @@ function vPull(id){
   const p = plan(d);
   const groups = {};
   p.pulls.forEach((x, i) => { const k = x.from; (groups[k] = groups[k] || []).push({...x, key:'p' + i + x.name}); });
-  const stops = Object.keys(groups).sort((a, b) => (S.locs[a].type === 'deckbox') - (S.locs[b].type === 'deckbox'));
+  const stops = Object.keys(groups).sort((a, b) => (S.locs[a].type === 'deckbox') - (S.locs[b].type === 'deckbox') || !!S.locs[b].tray - !!S.locs[a].tray);
   const pu = p.pulls.reduce((a,x)=>a+x.qty,0);
   let h = '<p style="margin:0 0 14px"><b>' + esc(d.name) + '</b><br><span class="mut">Walk to ' + (stops.length + (p.back.length ? 1 : 0)) + ' place' + (stops.length + (p.back.length ? 1 : 0) === 1 ? '' : 's') + ', tick each card as it goes in, then confirm.</span></p>' + (p.pulls.length || p.back.length ? '<button class="btn" style="margin-bottom:12px" data-act="tickall" data-id="' + esc(id) + '">Tick everything</button>' : '');
+  if (p.pulls.some(x => S.locs[x.from].type !== 'deckbox')) h += orgNudge();
   if (!p.pulls.length && !p.back.length) h += '<div class="note"><b>Nothing to pull.</b> ' + (p.missing.length ? 'Only cards you don\'t own are missing.' : 'The deck is complete.') + '</div>';
   stops.forEach((lid, si) => {
     const l = S.locs[lid], owner = l.type === 'deckbox' ? deckOfBox(lid) : null;
-    h += '<div class="card stop' + (owner ? ' borrow' : '') + '"><div class="stophead">' + locIcon(l) + '<h3>' + (si + 1) + '. ' + esc(l.name) + '</h3><span class="small mut">' + (n => n + (n === 1 ? ' card' : ' cards'))(groups[lid].reduce((a,x)=>a+x.qty,0)) + '</span></div>';
+    h += '<div class="card stop' + (owner ? ' borrow' : '') + (l.tray ? ' tray' : '') + '"><div class="stophead">' + locIcon(l) + '<h3>' + (si + 1) + '. ' + esc(l.name) + '</h3><span class="small mut">' + (n => n + (n === 1 ? ' card' : ' cards'))(groups[lid].reduce((a,x)=>a+x.qty,0)) + '</span></div>';
     if (!owner && ACTIONS.sosort) h += '<button class="btn" style="min-height:36px;margin:2px 0 6px" data-act="sosort" data-deck="' + esc(id) + '" data-loc="' + esc(lid) + '">Sort this box with the card sorter</button>';
     if (owner) h += '<div class="small mut" style="margin-bottom:4px">Borrowing from <b>' + esc(owner.name) + '</b>. That deck will show these as out until you swap them back.</div>';
-    h += groups[lid].map(x => { const on = picks[x.key] === true; return '<label class="chk' + (on ? ' done' : '') + '"><input type="checkbox" data-pick="' + esc(x.key) + '"' + (on ? ' checked' : '') + '>' + thumb(cardOf(x.name), 40) + '<span class="qty">' + x.qty + '×</span><span class="nm grow">' + esc(x.name) + '</span></label>'; }).join('') + '</div>';
+    h += stopRows(l, groups[lid]) + '</div>';
   });
   if (p.back.length) {
     h += '<div class="card stop back"><div class="stophead"><span class="ico">' + ICON.box + '</span><h3>Put back</h3><span class="small mut">from ' + esc(S.locs[d.home].name) + '</span></div><div class="small mut">These are in the deckbox but not on the list.</div>' +
@@ -494,11 +495,11 @@ function vBoxes(){
   if (!locs.length && !Object.keys(S.decks).length) return emptyState();
   const total = locs.reduce((a, l) => a + sum(l.cards), 0), val = locs.reduce((a, l) => a + locValue(l), 0);
   let h = '<div class="hero"><div class="mut small">Your collection</div><div class="row" style="align-items:flex-end;margin-top:6px"><div class="big">' + total.toLocaleString() + '</div><div class="grow mut small" style="padding-bottom:6px">cards in ' + locs.length + ' places</div></div><div class="row" style="margin-top:10px"><div class="grow"><b style="font-size:20px">' + (val ? usd(val) : '—') + '</b><div class="mut small">market value · ' + esc(SOURCES[srcKey()].label.split(' (')[0]) + '</div>' + (sfErr ? '<div class="small" style="opacity:.8">Last error: ' + esc(sfErr) + '</div>' : '') + '</div><button class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" data-act="prices">Refresh</button><a class="btn" style="background:rgba(255,255,255,.14);color:#fff;border:0" href="#settings" aria-label="Settings">Settings</a></div>' + (S.meta.pricesAt ? '<div class="small mut" style="margin-top:6px">Prices updated ' + new Date(S.meta.pricesAt).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + '</div>' : '') + '</div>';
-  h += sortSelect('boxsort', BOX_SORTS, S.meta.boxSort || 'name');
+  h += trayNudge() + sortSelect('boxsort', BOX_SORTS, S.meta.boxSort || 'name');
   for (const t of ['binder', 'box', 'deckbox']) {
     const ls = sortLocs(locs.filter(l => l.type === t)); if (!ls.length) continue;
     h += '<div class="row" style="margin:22px 0 10px"><div class="sec grow" style="margin:0">' + ({binder:'Binders', box:'Storage boxes', deckbox:'Deckboxes'})[t] + ' (' + ls.length + ')</div>' + '</div>';
-    h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap loctile k-' + l.type + '" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
+    h += ls.map(l => { const dk = deckOfBox(l.id); return '<a class="tap loctile k-' + l.type + '" href="#loc-' + esc(l.id) + '"><div class="row">' + locIcon(l) + '<div class="grow"><b>' + esc(l.name) + '</b><div class="small mut">' + sum(l.cards).toLocaleString() + ' cards' + (locValue(l) ? ' · ' + usd(locValue(l)) : '') + (dk ? ' · ' + esc(dk.name) : '') + (l.tray ? ' · <b>Staples tray</b>' : '') + '</div></div><span class="mut">›</span></div></a>'; }).join('');
   }
   h += '<div class="btnrow actions"><button class="btn pri" data-act="newloc">Add a box, binder or deckbox</button><button class="btn" data-act="manabox">Import from ManaBox</button><a class="btn" href="#labels">QR labels</a><a class="btn" href="#reorg">' + (S.meta.reorg ? 'Continue reorganizing' : 'Reorganize collection') + '</a></div>';
   h += '<details style="margin-top:24px"><summary class="small mut">Backup and reset</summary><p class="small mut">' + (Sync.on() ? 'Your collection syncs to your account. A backup file is still a good idea now and then.' : 'Your collection is saved on this phone only. Save a backup file now and then, and use it to move to another device.') + '</p><div class="btnrow"><button class="btn" data-act="backup">Save backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div><div class="btnrow"><button class="btn" data-act="wipe">Clear everything</button></div></details>';
@@ -514,6 +515,7 @@ function vLoc(id){
     h += '<a class="tap" href="#deck-' + esc(dk.id) + '" style="border-left:6px solid ' + (p.pulls.length || p.missing.length ? 'var(--pull)' : 'var(--ok)') + '"><div class="small mut">This deckbox holds</div><div class="deckname">' + esc(dk.name) + '</div><div style="margin-top:6px">' + statusPill(p) + '</div>' + meter(p) + '</a>';
   }
   h += '<div class="card row"><div class="qr" style="width:96px">' + qrSvg(linkFor(id), 3) + '</div><div class="grow"><b>' + TYPE_NAME[l.type] + '</b><div class="small mut">' + sum(l.cards) + ' cards · ' + Object.keys(l.cards).length + ' different' + (locValue(l) ? ' · worth ' + usd(locValue(l)) : '') + (paid(l) ? ' · paid ' + paid(l) : '') + '</div><div class="small mut">Scan this label with your phone camera to open this page.</div></div></div>';
+  if (l.tray && l.type !== 'deckbox') h += trayPanel(l);
   h += '<div class="row" style="gap:8px"><input type="search" id="locq" autocomplete="off" autocorrect="off" placeholder="Filter this ' + (l.type === 'deckbox' ? 'deckbox' : l.type) + '" aria-label="Filter cards" style="flex:1">' + sortSelect('cardsort', CARD_SORTS, S.meta.cardSort || 'name') + '</div>';
   h += '<div class="card" style="margin-top:10px"><ul class="list" id="loclist">' + locRows(l, '') + '</ul></div>';
   return h;
@@ -590,7 +592,7 @@ function render(){
     const total = pullMoves(S.decks[id], true).length;
     c.hidden = !total && !lastUndo;
     c.innerHTML = total ? confirmBtn(id) : (lastUndo ? '<button class="btn wide" data-act="undo">Undo last swap</button>' : '');
-  } else c.hidden = true;
+  } else if (ROUTES[k] && ROUTES[k].bar) { const b = ROUTES[k].bar(id); c.hidden = !b && !lastUndo; c.innerHTML = b || (lastUndo ? '<button class="btn wide" data-act="nightundo">Undo last swap</button>' : ''); } else c.hidden = true;
   if (keepId) { const f = document.getElementById(keepId); if (f) { f.value = keepVal; f.focus(); try { f.setSelectionRange(keepPos, keepPos); } catch(x) {} } }
 }
 
@@ -694,13 +696,13 @@ function sRename(id){
   const others = locOptions('', x => x.id !== id);
   sheet('<h2>' + esc(l.name) + ' settings</h2><form id="fren"><label class="f" for="rn">Name</label><input type="text" id="rn" required value="' + esc(l.name) + '">' +
     '<label class="f" for="rt">Kind</label><select id="rt"' + (dk ? ' disabled' : '') + '>' + ['binder', 'box', 'deckbox'].map(t => '<option value="' + t + '"' + (t === l.type ? ' selected' : '') + '>' + TYPE_NAME[t] + '</option>').join('') + '</select>' +
-    (dk ? '<div class="small mut" style="margin-top:4px">This is the deckbox for ' + esc(dk.name) + '. Delete that deck first to change it.</div>' : '') +
+    (dk ? '<div class="small mut" style="margin-top:4px">This is the deckbox for ' + esc(dk.name) + '. Delete that deck first to change it.</div>' : '<label class="chk" style="border:0"><input type="checkbox" id="rtray"' + (l.tray ? ' checked' : '') + '><span class="grow">This is my staples tray<span class="small mut" style="display:block">Pull lists take cards from it first. Only one box can be the tray.</span></span></label>') +
     '<div class="btnrow"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Save</button></div></form>' +
     '<details style="margin-top:22px"><summary style="color:var(--miss)">Delete this ' + TYPE_NAME[l.type].toLowerCase() + '</summary>' +
     (dk ? '<p class="small mut">Delete the deck ' + esc(dk.name) + ' first.</p>' :
       (n ? '<label class="f" for="dto">Its ' + n.toLocaleString() + ' cards</label><select id="dto"><option value="">Choose where they go</option>' + others + '<option value="__gone">Remove them from my collection</option></select>' : '<p class="small mut">It\'s empty, so no cards are lost.</p>') +
       '<div class="btnrow"><button type="button" class="btn" id="delgo" style="color:var(--miss)">Delete</button></div>') + '</details>');
-  $('#fren').addEventListener('submit', async e => { e.preventDefault(); l.name = $('#rn').value.trim(); if (!dk) l.type = $('#rt').value; await put(l); close(); render(); toast('Saved'); });
+  $('#fren').addEventListener('submit', async e => { e.preventDefault(); l.name = $('#rn').value.trim(); if (!dk) l.type = $('#rt').value; const tr = $('#rtray'); if (tr) { if (tr.checked && l.type !== 'deckbox') { for (const o of Object.values(S.locs)) if (o.tray && o.id !== l.id) { delete o.tray; await put(o); } l.tray = true; } else delete l.tray; } await put(l); close(); render(); toast('Saved'); });
   const go = $('#delgo'); if (!go) return;
   go.onclick = async () => {
     const to = n ? $('#dto').value : '';
@@ -907,7 +909,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'restore' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; return; }
   const k = e.target.dataset && e.target.dataset.pick; if (k === undefined) return;
   picks[k] = e.target.checked; e.target.closest('.chk').classList.toggle('done', e.target.checked);
-  $('#confirm').innerHTML = confirmBtn(route.slice(5));
+  $('#confirm').innerHTML = route.startsWith('night') ? nightBar() : confirmBtn(route.slice(5));
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'findq') $('#findres').innerHTML = findRows(e.target.value);
