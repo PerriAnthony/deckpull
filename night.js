@@ -16,7 +16,7 @@ function stapleDecks(){
   for (const d of Object.values(S.decks)) for (const n of Object.keys(d.cards || {})) { if (BASICS.test(n)) continue; (m.get(n) || m.set(n, []).get(n)).push(d); }
   return m;
 }
-function isStaple(name){ const t = trayLoc(); return !!(t && (t.cards || {})[name]) || ((stapleDecks().get(name) || []).length >= STAPLE_MIN); }
+function isStaple(name){ const t = trayLoc(); return !!(t && ((t.cards || {})[name] || (t.known || {})[name])) || ((stapleDecks().get(name) || []).length >= STAPLE_MIN); }
 
 /* ----- box order: sections inside a box ----- */
 const ORG_KEYS = {color:'Colour', name:'Letter (A–Z)', set:'Set', type:'Card type', rarity:'Rarity'};
@@ -98,7 +98,7 @@ function trayPanel(l){
   }
   outs.sort((a, b) => a.name.localeCompare(b.name));
   const sug = stapleSuggestions();
-  let h = '<div class="card stop tray"><div class="stophead"><span class="ico k-box">' + ICON.box + '</span><h3>Staples tray</h3></div><div class="small mut">Pull lists take cards from here first, and staples are put back here.</div>';
+  let h = '<div class="card stop tray"><div class="stophead"><span class="ico k-box">' + ICON.box + '</span><h3>Staples tray</h3></div><div class="small mut">Pull lists take cards from here first, and staples are put back here.</div>' + (outs.length ? '<a class="btn wide" style="margin-top:10px" href="#return">After the game: scan cards back</a>' : '');
   h += '<div class="sec" style="margin:14px 0 4px">Out in decks right now (' + outs.length + ')</div>' + (outs.length ? '<ul class="list">' + outs.map(o => '<li>' + thumb(cardOf(o.name), 30) + '<span class="grow">' + esc(o.name) + '</span><span class="where">' + esc(o.inDecks.join(', ')) + '</span></li>').join('') + '</ul>' : '<p class="small mut">Every staple is in the tray.</p>');
   if (sug.length) h += '<div class="sec" style="margin:14px 0 4px">Worth moving in (' + sug.length + ')</div><p class="small mut" style="margin:0 0 4px">In ' + STAPLE_MIN + ' or more of your decks and sitting in another box.</p><ul class="list">' + sug.map(s => '<li>' + thumb(cardOf(s.name), 30) + '<span class="grow">' + esc(s.name) + '<span class="small mut" style="display:block">' + s.decks.length + ' decks · ' + s.loose + ' loose</span></span><button class="btn" style="min-height:34px" data-act="traymove" data-id="' + esc(l.id) + '" data-name="' + esc(s.name) + '">Move in</button></li>').join('') + '</ul><button class="btn wide" style="margin-top:8px" data-act="traymoveall" data-id="' + esc(l.id) + '">Move all ' + sug.length + ' in</button>';
   return h + '</div>';
@@ -125,7 +125,7 @@ function planMulti(ids){
   const decks = ids.map(id => S.decks[id]).filter(Boolean), homes = new Set(decks.map(d => d.home));
   const avail = {}; for (const l of Object.values(S.locs)) avail[l.id] = {...(l.cards || {})};
   const wantOf = d => ({...(d.stickers || {}), ...d.cards});
-  for (const d of decks) { const a = avail[d.home] || {}; for (const [n, q] of Object.entries(wantOf(d))) if (a[n]) a[n] -= Math.min(a[n], q); }
+  for (const d of decks) { const a = avail[d.home] || {}; for (const [n, q] of Object.entries(deckKeeps(d))) if (a[n]) a[n] -= Math.min(a[n], q); }   // sideboard/maybeboard copies stay put too
   const rank = l => l.tray ? 0 : l.type !== 'deckbox' ? 1 : homes.has(l.id) ? 2 : 3;
   const srcs = Object.values(S.locs).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const moves = [], missing = [], clash = [], need = {};
@@ -174,6 +174,7 @@ ROUTES.night = () => {
   const sel = nightSel(), decks = Object.values(S.decks).sort((a, b) => a.name.localeCompare(b.name));
   let h = '<p class="mut" style="margin:0 0 12px">Pick the decks you\'re bringing. You get one walk through your boxes, and no deck gives up a card another one needs.</p>';
   h += '<div class="card">' + decks.map(d => { const i = sel.indexOf(d.id); return '<label class="chk"><input type="checkbox" data-night="' + esc(d.id) + '"' + (i >= 0 ? ' checked' : '') + '><span class="nm grow">' + esc(d.name) + '<span class="small mut" style="display:block">' + esc(d.commander || '') + '</span></span>' + (i >= 0 ? '<span class="pill" style="background:var(--line)">' + (i + 1) + '</span>' : '') + '</label>'; }).join('') + '</div>';
+  if (sel.length) h += '<a class="btn wide" style="margin-bottom:12px" href="#return">After the game: scan cards back</a>';
   if (!sel.length) return h + '<p class="small mut">Decks are served in the order you tick them when there aren\'t enough copies for everyone.</p>';
   const p = planMulti(sel);
   if (p.clash.length) h += '<div class="card stop miss"><div class="stophead"><span class="ico" style="color:var(--miss)"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg></span><h3>Not enough to go around</h3></div>' +

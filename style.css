@@ -340,3 +340,27 @@ body:not(.scanning) .scanwrap .scanbox{aspect-ratio:3/4;max-height:62vh;flex:non
 .stop.tray{border-left-color:var(--felt)}
 .orgsec{font:700 11.5px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--felt);padding:12px 0 6px;border-top:1px solid var(--line)}
 #orgcard select{flex:1;min-width:0}
+
+/* phones: keep page titles readable next to the status badge */
+@media (max-width:600px){header.long h1{font-size:22px}header .sync{max-width:30vw;overflow:hidden;text-overflow:ellipsis;font-size:11px}}
+header h1{min-width:0}
+details.danger{margin-top:18px}
+details.danger summary{font-size:14px;color:var(--mut);cursor:pointer}
+details.danger .btn{margin-top:10px;color:var(--miss)}
+.pullprog{position:sticky;top:calc(64px + env(safe-area-inset-top,0px));z-index:10;margin:0 0 12px;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--shadow);display:flex;align-items:center;gap:12px;font-weight:650;font-size:14px}
+.pullprog .bar{flex:1;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.pullprog .bar i{display:block;height:100%;background:var(--felt);border-radius:99px;transition:width .2s}
+.stop.stopdone{opacity:.6}
+.stop.stopdone .stophead h3::after{content:" ✓";color:var(--ok)}
+.swapnote{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.swapnote .btn{margin-left:auto;min-height:38px}
+/* messages show under the header, not over the list being ticked */
+.toast{bottom:auto;top:calc(74px + env(safe-area-inset-top,0px))}
+
+/* After the game: big verdict under the camera */
+.retv{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px;border-radius:16px;color:#fff;text-align:center}
+.retv b{font:800 40px/1 var(--ui);letter-spacing:.04em}
+.retv span{font-size:14px;opacity:.92}
+.retv.tray{background:var(--felt)}
+.retv.stay{background:#6a55d8}
+.retv.none{background:var(--mut)}
