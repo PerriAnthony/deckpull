@@ -84,3 +84,10 @@ ACTIONS.l3go = async id => {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   close(); toast('Label saved');
 };
+
+// "Keep sideboard and maybeboard cards in this deckbox" on the deck page
+document.addEventListener('change', async e => {
+  const id = e.target.dataset && e.target.dataset.extras; if (id === undefined || !S.decks[id]) return;
+  const d = S.decks[id]; if (e.target.checked) delete d.extrasOut; else d.extrasOut = true;
+  await put(d); render(); toast(e.target.checked ? 'Sideboard and maybeboard stay in the deckbox' : 'Sideboard and maybeboard cards will be put back');
+});

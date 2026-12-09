@@ -94,6 +94,9 @@ function cacheCards(list, byName){
   return IDB.putMany('cards', rows).catch(() => {});
 }
 function deckCardOf(d, n){ const x = d && (d.prints || {})[n]; return (x && x.s && x.n && CARD.get('sn:' + x.s + '|' + x.n)) || cardOf(n); }
+// What a deckbox may hold without a put-back: the main deck and sticker sheets, plus the sideboard and maybeboard
+// unless the deck is set to keep those elsewhere (d.extrasOut).
+function deckKeeps(d){ const k = {...(d.stickers || {})}; for (const [n, q] of Object.entries(d.cards || {})) k[n] = (k[n] || 0) + q; if (!d.extrasOut) for (const sec of ['side', 'maybe']) for (const [n, q] of Object.entries(d[sec] || {})) k[n] = Math.max(k[n] || 0, (d.cards[n] || 0) + q); return k; }
 const deckNames = d => [...Object.keys(d.cards), ...Object.keys(d.side || {}), ...Object.keys(d.maybe || {}), ...Object.keys(d.stickers || {})];
 function cardOf(name, id){ return (id && CARD.get('id:' + id)) || CARD.get('n:' + String(name).toLowerCase()) || CARD.get('n:' + String(name).split(' // ')[0].toLowerCase()) || null; }
 const SOURCES = {tcgplayer:{label:'TCGplayer (via Scryfall)', cur:'USD', get:(p, f) => f ? (p.usd_foil || p.usd_etched || p.usd) : (p.usd || p.usd_foil)}, cardmarket:{label:'Cardmarket (via Scryfall)', cur:'EUR', get:(p, f) => f ? (p.eur_foil || p.eur) : (p.eur || p.eur_foil)}, cardhoarder:{label:'Cardhoarder (MTGO tix)', cur:'TIX', get:p => p.tix},
@@ -312,9 +315,9 @@ function plan(deck){
     }
     if (need > 0) missing.push({name, qty:need});
   }
-  const storage = Object.values(S.locs).filter(l => l.type !== 'deckbox');
+  const storage = Object.values(S.locs).filter(l => l.type !== 'deckbox'), keepAll = deckKeeps(deck);
   for (const [name, q] of Object.entries(have)) {
-    const extra = q - (wantAll[name] || 0);
+    const extra = q - (keepAll[name] || 0);
     if (extra <= 0) continue;
     const owner = Object.values(S.decks).find(d => d.id !== deck.id && d.cards[name] && S.locs[d.home] && ((S.locs[d.home].cards[name] || 0) < d.cards[name]));
     const tray = storage.find(l => l.tray), dest = owner ? S.locs[owner.home] : (tray && isStaple(name) ? tray : storage.find(l => (l.cards || {})[name]) || storage[0]);
@@ -433,8 +436,10 @@ function vDeck(id){
   if (p.pulls.length) {
     h += '<div class="sec">Out of the deckbox right now</div><div class="card"><ul class="list">' + [...p.pulls].sort((a, b) => S.locs[a.from].name.localeCompare(S.locs[b.from].name)).map(x => '<li>' + thumb(cardOf(x.name)) + '<span class="qty">' + x.qty + '×</span><span class="grow">' + esc(x.name) + '</span><span class="where">' + esc(S.locs[x.from].name) + (x.borrow ? '<br>borrowed' : '') + '</span></li>').join('') + '</ul></div>';
   }
+  const kept = d.extrasOut ? 0 : ['side', 'maybe'].reduce((a, sec) => a + Object.entries(d[sec] || {}).reduce((b, [n, q]) => b + Math.min(q, Math.max(0, ((home || {cards:{}}).cards[n] || 0) - (d.cards[n] || 0))), 0), 0);
+  if (kept) h += '<p class="small mut" style="margin:10px 2px 0">' + kept + ' sideboard or maybeboard card' + (kept === 1 ? ' stays' : 's stay') + ' in the deckbox with this deck.</p>';
   h += '<details class="card" style="margin-top:14px"><summary>Full list · ' + p.total + ' cards</summary>' + groupedList(d) + '</details>';
-  h += '<div class="btnrow"><a class="btn" href="#loc-' + esc(d.home) + '">Open deckbox</a><button class="btn" data-act="editdeck" data-id="' + esc(d.id) + '">Update list</button></div><details class="danger"><summary>More</summary><button class="btn" data-act="deldeck" data-id="' + esc(d.id) + '">Delete this deck</button></details>';
+  h += '<div class="btnrow"><a class="btn" href="#loc-' + esc(d.home) + '">Open deckbox</a><button class="btn" data-act="editdeck" data-id="' + esc(d.id) + '">Update list</button></div><details class="danger"><summary>More</summary><label class="chk" style="border:0"><input type="checkbox" data-extras="' + esc(d.id) + '"' + (d.extrasOut ? '' : ' checked') + '><span class="grow" style="color:var(--ink)">Keep sideboard and maybeboard cards in this deckbox<span class="small mut" style="display:block">Off: they show up as cards to put back.</span></span></label><button class="btn" data-act="deldeck" data-id="' + esc(d.id) + '">Delete this deck</button></details>';
   return h;
 }
 const TYPES = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'];

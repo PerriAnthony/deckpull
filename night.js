@@ -125,7 +125,7 @@ function planMulti(ids){
   const decks = ids.map(id => S.decks[id]).filter(Boolean), homes = new Set(decks.map(d => d.home));
   const avail = {}; for (const l of Object.values(S.locs)) avail[l.id] = {...(l.cards || {})};
   const wantOf = d => ({...(d.stickers || {}), ...d.cards});
-  for (const d of decks) { const a = avail[d.home] || {}; for (const [n, q] of Object.entries(wantOf(d))) if (a[n]) a[n] -= Math.min(a[n], q); }
+  for (const d of decks) { const a = avail[d.home] || {}; for (const [n, q] of Object.entries(deckKeeps(d))) if (a[n]) a[n] -= Math.min(a[n], q); }   // sideboard/maybeboard copies stay put too
   const rank = l => l.tray ? 0 : l.type !== 'deckbox' ? 1 : homes.has(l.id) ? 2 : 3;
   const srcs = Object.values(S.locs).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const moves = [], missing = [], clash = [], need = {};
