@@ -123,7 +123,7 @@ async function scanText(v){
   return {title:a.data.text || '', bottom:b.data.text || ''};
 }
 async function startCardScan(){
-  if (!$('#cam') || scanMode !== 'cards') return;
+  if (!$('#cam') || (scanMode !== 'cards' && !location.hash.startsWith('#return'))) return;
   if (cardScan) {
     // A re-render (sync, prices) drew a fresh <video>. Put the live one back instead of re-attaching the stream:
     // iPhone Safari often leaves a re-attached stream black until the page is reloaded.
@@ -169,6 +169,7 @@ function showHit(raw){
   const c = slim(raw); c.guess = !!raw._guess; delete raw._guess; cacheCards([raw]);
   if (cardScan && c.id === cardScan.lastId && Date.now() - cardScan.seen < 5000) return;
   if (cardScan) { cardScan.lastId = c.id; cardScan.seen = Date.now(); }
+  if (window.scanHook && location.hash.startsWith('#return')) { window.scanHook(c); return; }   // After the game (return.js)
   hit = c;
   if (scanAuto && scanDest && !c.guess) { addScanned(c); return; }
   const box = $('#scanhit'); if (!box) return;

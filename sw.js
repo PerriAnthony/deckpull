@@ -1,7 +1,7 @@
 // The app opens from the saved copy right away (no waiting on game-store wifi) and refreshes that copy in the
 // background. A release changes CACHE below, so the new worker installs, takes over and the page reloads (main.js).
 const CACHE = 'deckpull-v35';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'vendor/qrcode.js', 'deck.js', 'collection.js', 'search.js', 'cardscan.js', 'reorg.js', 'sorter.js', 'night.js', 'swap.js', 'config.js', 'sync.js', 'peek.js', 'main.js', 'manifest.webmanifest', 'icon-192.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'vendor/qrcode.js', 'deck.js', 'collection.js', 'search.js', 'cardscan.js', 'reorg.js', 'sorter.js', 'night.js', 'swap.js', 'return.js', 'config.js', 'sync.js', 'peek.js', 'main.js', 'manifest.webmanifest', 'icon-192.png'];
 const KEEP = ['deckpull-img', 'deckpull-vendor', 'deckpull-fonts'];   // kept across releases
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache:'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && !KEEP.includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

@@ -356,3 +356,11 @@ details.danger .btn{margin-top:10px;color:var(--miss)}
 .swapnote .btn{margin-left:auto;min-height:38px}
 /* messages show under the header, not over the list being ticked */
 .toast{bottom:auto;top:calc(74px + env(safe-area-inset-top,0px))}
+
+/* After the game: big verdict under the camera */
+.retv{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px;border-radius:16px;color:#fff;text-align:center}
+.retv b{font:800 40px/1 var(--ui);letter-spacing:.04em}
+.retv span{font-size:14px;opacity:.92}
+.retv.tray{background:var(--felt)}
+.retv.stay{background:#6a55d8}
+.retv.none{background:var(--mut)}

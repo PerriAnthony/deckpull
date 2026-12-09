@@ -13,6 +13,7 @@ A phone-first web app for the physical side of a Magic: The Gathering collection
 - Card photos, types, mana costs and market prices come from the [Scryfall API](https://scryfall.com/docs/api) and are cached on the phone.
 - Staples tray: mark one box as the shared tray (box Settings). Pull lists take cards from it first, staples go back to it, and its page shows staples that are out in decks and cards in 3 or more decks worth moving in.
 - Game night (`#night`): pick several decks and get one walk through your boxes. No chosen deck gives up a card another needs, and cards the decks fight over are flagged.
+- After the game (`#return`, from Game night or the tray): scan each card and the app says TRAY (it goes back to the staples tray, moved at once, with undo) or STAYS (it remains in its deck). A list sends a whole deck's staples back without scanning.
 - Box order (Settings): say how your boxes are organized (colour, letter, set, type, rarity). Pull lists go through each storage box in that order with section headers and tell you when a section is done.
 - Card sorter (`#sorter`): pull a deck's cards out of a box, or scan a pile of cards into a box, one card at a time under a fixed camera. Works by hand with no hardware, or drives a keep/return sorter over USB (Web Serial, Chrome or Edge on a computer) using one JSON command per line: `{"feeder":true}` and `{"route":{"module":1,"direction":"left"}}`.
 - Changing a deck's list shows what came in and out and the swaps that make the deckbox match; confirm them and every box updates.

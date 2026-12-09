@@ -351,6 +351,7 @@ async function applyMoves(moves){
     const a = S.locs[m.from], b = S.locs[m.to]; if (!a || !b) continue;
     const have = (a.cards[m.name] || 0); const n = Math.min(have, m.qty); if (n <= 0) continue;
     a.cards[m.name] = have - n; if (!a.cards[m.name]) delete a.cards[m.name];
+    for (const t of [a, b]) if (t.tray) (t.known = t.known || {})[m.name] = 1;   // the tray remembers every card that has lived in it
     b.cards[m.name] = (b.cards[m.name] || 0) + n; touched.add(a.id); touched.add(b.id);
     addPrints(b, m.name, takePrints(a, m.name, n));
   }
@@ -583,14 +584,14 @@ function render(){
   if (r !== route) { if (!r.startsWith('pull-')) picks = {}; route = r; window.scrollTo(0, 0); }
   const [k, ...rest] = r.split('-'); const id = rest.join('-');
   if (k === 'scan' && DESKTOP.matches) { location.replace('#boxes'); return; }
-  if (k !== 'scan') { stopScan(); if (window.stopCardScan) stopCardScan(); }
+  if (k !== 'scan' && k !== 'return') { stopScan(); if (window.stopCardScan) stopCardScan(); }
   if (r.startsWith('share=')) { $('#view').innerHTML = vShare(r.slice(6)); return; }
   const v = ROUTES[k] ? () => ROUTES[k](id) : ({decks:vDecks, boxes:vBoxes, find:vFind, labels:vLabels, scan:vScan, deck:()=>vDeck(id), pull:()=>vPull(id), loc:()=>vLoc(id)}[k] || vDecks);
   const ae = document.activeElement, keepId = ae && ae.id && ae.matches('#view input[type=search], #view input[type=text]') ? ae.id : null, keepVal = keepId ? ae.value : '', keepPos = keepId ? ae.selectionStart : 0;
   $('#view').innerHTML = v();
   const tab = {deck:'decks', pull:'decks', want:'decks', loc:'boxes', labels:'boxes', settings:DESKTOP.matches ? 'settings' : 'boxes', reorg:'boxes', search:'find'}[k] || k;
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  document.body.classList.toggle('scanning', k === 'scan' && typeof scanMode !== 'undefined' && scanMode === 'cards' && !DESKTOP.matches);
+  document.body.classList.toggle('scanning', (k === 'return' && !DESKTOP.matches && !!trayLoc()) || k === 'scan' && typeof scanMode !== 'undefined' && scanMode === 'cards' && !DESKTOP.matches);
   const c = $('#confirm');
   if (k === 'pull' && S.decks[id]) {
     const total = pullMoves(S.decks[id], true).length;
